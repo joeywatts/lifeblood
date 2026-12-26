@@ -104,20 +104,39 @@ priv fn live_flag(b: bool) -> LiveResult {
 
 /// Copy a bounded structural view before releasing the VM heap. Only syntax
 /// constructors are fed back to Blood. Other displays are diagnostic.
-priv fn live_data(h: Heap, v: Val, syntax: bool, depth: u64, mut count: u64) -> str fails { Gap } {
+priv fn live_data(m: compiler.BirModule, ty: u32, h: Heap, v: Val, syntax: bool, depth: u64, mut count: u64) -> str fails { Gap } {
     count += 1
     if depth > 48 || count > 512 { fail Gap { what: "result exceeds display limits" } }
+    let idx = eval_unwrap_view_ty(m, ty).to_u64()
+    if idx >= m.types.len() { fail Gap { what: "missing result layout" } }
     let tag = ""
+    let types: Vec<u32> = []
+    let labels: Vec<str> = []
     let children: Vec<Val> = []
     match v {
         .Unit => return "()"
         .Bool(b) => return if b { "true" } else { "false" }
-        .Bits(bits) => return "$bits"
+        .Bits(bits) => return match m.types[idx] {
+            .Scalar(.F32) => eval_fmt_f32(bits.to_u32())
+            .Scalar(.F64) => eval_fmt_f64(bits)
+            .Scalar(scalar) if compiler.is_signed_int(scalar) => "${scalar_signed(scalar, bits)}"
+            _ => "$bits"
+        }
         .Str { s, .. } => return std.text.replace(std.text.replace(s, "\n", "\\n"), "\r", "\\r")
         .Fn { .. } => return "<function>"
         .Cell { id } => match heap_try_get(h, id)? {
             .Enum { variant, fields } => {
                 tag = if syntax { ".Q$variant" } else { "variant[$variant]" }
+                if m.types[idx] is .Enum(def) {
+                    for e in m.enums {
+                        if e.def == def && variant.to_u64() < e.variants.len() {
+                            let item = e.variants[variant.to_u64()]
+                            if !syntax && item.name != "" { tag = item.name.clone() }
+                            for field in item.fields { types.push(field.ty) }
+                            break
+                        }
+                    }
+                }
                 children = fields.clone()
             }
             .Record { fields } => { children = fields.clone() }
@@ -127,7 +146,25 @@ priv fn live_data(h: Heap, v: Val, syntax: bool, depth: u64, mut count: u64) -> 
     }
     if children.len() == 0 && tag != "" { return tag }
     let parts: Vec<str> = []
-    for child in children { parts.push(live_data(h, child, syntax, depth+1, mut count)?) }
+    if children.len() > 512 { fail Gap { what: "result exceeds display limits" } }
+    match m.types[idx] {
+        .Tuple { items } => { types = items.clone() }
+        .Array { elem, .. } | .Buf { elem } | .Slice { elem } => { types = Vec.filled(children.len(), elem) }
+        .Struct(def) => {
+            for record in m.structs {
+                if record.def == def {
+                    for field in record.fields { types.push(field.ty); labels.push(field.name.clone()) }
+                    break
+                }
+            }
+        }
+        _ => ()
+    }
+    for j in 0..children.len() {
+        let child_ty = if j < types.len() { types[j] } else { ty }
+        let child = live_data(m, child_ty, h, children[j], syntax, depth+1, mut count)?
+        parts.push(if j < labels.len() && labels[j] != "" { "${labels[j]}: $child" } else { child.clone() })
+    }
     "$tag(${std.text.join(parts, ", ")})"
 }
 
@@ -146,7 +183,8 @@ pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>,
         meta_hosts_empty(), mut cap, mut p.bc, mut clk, mut cov, mut deadline, FIBER_SEED)?
     let count = 0u64
     let value = if general {
-        let data = live_data(h, result.value, code, 0, mut count)?
+        let ty = p.module.functions[entry.to_u64()].function.return_type
+        let data = live_data(p.module, ty, h, result.value, code, 0, mut count)?
         LiveResult { source: data.clone(), tree: data.clone() }
     } else if code {
         let prefix = "lbLocal"

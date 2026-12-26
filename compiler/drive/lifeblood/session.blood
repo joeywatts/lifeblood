@@ -262,10 +262,16 @@ priv fn live_submit(mut s: LiveSession, input: str, mut stats: LiveMetrics) -> s
             draft.result = .Some(i)
             draft.code = true
             strict = true
-        } else if line.starts_with("eval(") && line.ends_with(")") && !only_code {
-            draft.result = live_result_family(draft, line[5..line.len-1].trim())
+        } else if !only_code && ((line.starts_with("eval(") && line.ends_with(")")) || line.ends_with(".eval()")) {
+            let inner = if line.ends_with(".eval()") { line[0..line.len-7].trim() } else { line[5..line.len-1].trim() }
+            draft.result = live_result_family(draft, inner)
             if draft.result is .Some(_) {
-                if key != "" { fail live_error("store a quote or project a scalar first") }
+                if key != "" && draft.result is .Some(k) {
+                    let ty = draft.families[k].ty
+                    if ty != "bool" && ty != "u64" { fail live_error("store a quote or project a scalar first") }
+                    draft.result = .None
+                    draft.boolean = ty == "bool"
+                }
                 strict = true
             }
         }

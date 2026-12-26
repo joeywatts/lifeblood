@@ -65,6 +65,12 @@ priv fn live_binding(image: LiveImage, name: str) -> Option<u64> {
     .None
 }
 
+/// Match token spelling so layout around a hole is immaterial.
+priv fn live_shape(body: str) -> Vec<str> fails { blood.eval.Gap } {
+    let tokens = blood.parse_lex(body) ?? fail live_error("invalid template shape")
+    [t.text.clone() for t in tokens]
+}
+
 priv fn live_template(mut image: LiveImage, family: u64, block: str, params: Vec<std.text.Pair>, pattern: bool) -> str fails { blood.eval.Gap } {
     if block.contains("lbSplice") || block.contains("lbRoot") { fail live_error("reserved template identifier") }
     let ts = blood.parse_lex(block) ?? fail live_error("invalid template")
@@ -91,12 +97,17 @@ priv fn live_template(mut image: LiveImage, family: u64, block: str, params: Vec
     body = "$body${block[start..block.len]}"
     let fields = if values.len() == 0 { "" } else { "(${std.text.join(values, ", ")})" }
     let k = image.families[family].forms.len()
+    let shape = live_shape(body)?
+    let matched: Option<u64> = .None
     for j in 0..k {
         let old = image.families[family].forms[j]
-        if old.body == body && (pattern || old.args == args) {
-            return if pattern { ".Q$j$fields" } else { "LbTree$family.Q$j$fields" }
+        if (pattern || old.args == args) && live_shape(old.body)? == shape {
+            if !pattern { return "LbTree$family.Q$j$fields" }
+            if matched is .Some(_) { fail live_error("ambiguous splice types in pattern") }
+            matched = .Some(j)
         }
     }
+    if matched is .Some(j) { return ".Q$j$fields" }
     if pattern { fail live_error("no matching template for this type") }
     if k >= 256 { fail live_error("too many templates") }
     image.families[family].forms.push(LiveForm { body, args })
@@ -155,7 +166,17 @@ priv fn live_templates(mut image: LiveImage, src: str, target: Option<u64>) -> s
             cur.quote_depth = 0
             let end = cur.last_hi.to_u64()
             let pattern = blood.peek_token(cur).text == "=>"
-            let index = if pattern && params.len() > 0 { live_index(image, params[0].after) } else { result }
+            let index = result
+            if pattern {
+                index = .None
+                for j in 0..pos {
+                    if cur.tokens[j].text == "match" {
+                        for p in params {
+                            if cur.tokens[j+1].text == p.before { index = live_index(image, p.after) }
+                        }
+                    }
+                }
+            }
             let .Some(i) = index else { fail live_error("expected Code return type") }
             let lowered = live_template(mut image, i, src[at..end], params, pattern)?
             out = "$out${src[start..lo]}$lowered"

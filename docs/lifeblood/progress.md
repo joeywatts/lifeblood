@@ -65,3 +65,11 @@ Built the worker with Blood 0.0.23 and Clang 19 using the M2 cache and built the
 For the next iteration, expose typed child identities from the compiler so patterns can split closed syntax without a prior template. Evaluate edit latency as schemas grow. The current family scheme can invalidate previously exhaustive matches, and the session uses a trusted pure package. Whole-repository check and lint remain unverified.
 
 Final verification ran blood test on compiler/drive/lifeblood/image_tests.blood and compiler/query/close_finish_tests.blood together. All 33 passed with zero cached. Strict kaizen against f741b137 passed. The extracted preview passed its checker. Manually reopened movie.image, rejected an out-of-range constructor and a wrong result type, recovered the last answer, changed a movie from 98 to 100 minutes, saved, and confirmed the updated duration in a new process.
+
+## M5 · from 522a4c4c
+
+Pushed M4 to origin and verified the tracking ref. M5 is local. The live driver now reads the resolved body, lexical slots, source map and TypedCore from the resident session. Visitors receive a snapshot-scoped Arena and use Blood match arms to inspect nodes and propose edits. See [arena semantics and limits](arena.md).
+
+Built the worker with Blood 0.0.23 and Clang 19 using the M2 cache. Rebuilt the isolated integration checker. The focused image test run passed eight tests (seven executed, one cached). The full live checker passed through two restarts. Manually checked a tuple, generic record, loop, enum match, repeated literals, visitor trap recovery and two shadowed x bindings. The demo preserved the original movie at 98 minutes and changed a copy to 90. The revised function returned 42 and its source returned 38.
+
+With stats enabled on the demo, inspecting calc reused the resident check with zero edits, checks and VM steps. The movie rewrite used five checks. Two warm reruns used no checks and no new bytecode. No workspace-wide lint or check verdict. Next, preserve splice scope boundaries during editing and retain per-expression checker facts before lowering to improve coverage. The current visitor compiler emits a temporary lookup function for each snapshot. Measure before replacing it.

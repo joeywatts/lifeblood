@@ -72,7 +72,7 @@ priv fn definition_methods(image: LiveImage, replies: Vec<LiveReply>) -> str fai
     for j in 0..replies.len() {
         let r = replies[j]
         match r.request.action {
-            .Tree => continue
+            .Tree | .Lookup | .TryLookup | .Reference => continue
             .Inspect => {
                 lookups = "$lookups${arena_lookup(r.arena, "lbLookup$j")?}\n"
                 lookups = "${lookups}fn lbSnapshot$j() -> Arena { Arena { root: ${r.arena.root}, size: ${r.arena.nodes.len()}, read: lbLookup$j } }\n"

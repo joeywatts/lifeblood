@@ -21,7 +21,7 @@ priv fn live_encode(image: LiveImage, header: str = LIVE_HEADER) -> str {
     }
     for f in image.functions { out = "$out${f.after}\n" }
     for v in image.values {
-        let tag = if v.after.starts_with("LbTree") { "term" } else if v.after.starts_with("quote ") { "code" } else if v.after == "true" || v.after == "false" { "bool" } else { "val" }
+        let tag = if v.after.starts_with("fn") { "ref" } else if v.after.starts_with("LbTree") { "term" } else if v.after.starts_with("quote ") { "code" } else if v.after == "true" || v.after == "false" { "bool" } else { "val" }
         out = "$out$tag ${v.before} ${v.after}\n"
     }
     if image.body != "" {
@@ -62,6 +62,10 @@ priv fn live_decode(source: str) -> LiveImage fails { blood.eval.Gap } {
             let body = "{${pair.after}"
             live_expression(body)?
             image.families[family].forms.push(LiveForm { body, args: children })
+        } else if current && row.starts_with("ref ") {
+            let pair = std.text.split_once(row[4..row.len], " ") ?? fail live_error("invalid stored reference")
+            let _ = reference_spec(pair.after)?
+            live_put(mut image.values, pair.before, pair.after)?
         } else if current && row.starts_with("term ") {
             let pair = std.text.split_once(row[5..row.len], " ") ?? fail live_error("invalid term")
             let head = std.text.split_once(pair.after, ".") ?? fail live_error("invalid term type")

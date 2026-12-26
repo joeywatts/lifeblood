@@ -1,0 +1,248 @@
+/// Resolve runtime names to Blood function values. Only the name and
+/// expected type cross the bridge. Ordinary calls never cross it.
+namespace blood.drive
+
+priv struct LiveSignatureRef {
+    priv ty: str
+    priv key: str
+    priv bind: bool
+}
+
+priv fn reference_key(mut refs: Vec<LiveSignatureRef>, ty: str, bind: bool) -> str fails { blood.eval.Gap } {
+    for i in 0..refs.len() {
+        if refs[i].ty == ty {
+            if bind { refs[i].bind = true }
+            return refs[i].key.clone()
+        }
+    }
+    if refs.len() >= 128 || ty.len > 8192 { fail live_error("lookup signature limit") }
+    // Replacing a function can change scan order while another frame is
+    // suspended. Generated function names must remain stable.
+    let h = std.hash.Blake3.derive_key("lifeblood.signature.v1")
+    h.update(ty)
+    let key = blood.Hash.hex(blood.hash_from_bytes(h.finish()))
+    refs.push(LiveSignatureRef { ty: ty.clone(), key: key.clone(), bind })
+    move key
+}
+
+/// Parse a complete function type with the same parser as a guest declaration.
+/// Keep the image source intact. Only the transient compilation unit is lowered.
+priv fn reference_lower(src: str, mut refs: Vec<LiveSignatureRef>) -> str fails { blood.eval.Gap } {
+    if !src.contains("lookup") && !src.contains("bind") { return src.clone() }
+    let cur = blood.ParseCursor { tokens: blood.parse_lex(src) ?? fail live_error("invalid lookup"), pos: 0 }
+    let out = ""
+    let start = 0u64
+    let annotated = ""
+    let position = 0u64
+    while !(blood.peek_kind(cur) is blood.Tok.End) {
+        let i = cur.pos
+        let word = blood.peek_token(cur).text
+        let lo = blood.peek_lo(cur).to_u64()
+        if word == "fn" && i >= 3 && cur.tokens[i-1].text == ":" && cur.tokens[i-3].text == "let" {
+            annotated = live_type(mut cur, src)?
+            position = cur.pos + 1
+            continue
+        }
+        let method = i > 0 && cur.tokens[i-1].text == "."
+        let binding = method && word == "bind"
+        blood.skip_token(mut cur)
+        if !binding && (method || (word != "lookup" && word != "try_lookup")) { continue }
+        let ty = ""
+        if blood.peek_token(cur).text == "<" {
+            blood.skip_token(mut cur)
+            if blood.peek_token(cur).text != "fn" { fail live_error("lookup expects fn(...) -> Result") }
+            ty = live_type(mut cur, src)?
+            if blood.peek_token(cur).text != ">" { fail live_error("missing > after function type") }
+            blood.skip_token(mut cur)
+        } else if word == "lookup" && i == position && i > 0 && cur.tokens[i-1].text == "=" {
+            ty = annotated.clone()
+        } else { continue }
+        if blood.peek_token(cur).text != "(" { fail live_error("expected lookup arguments") }
+        let key = reference_key(mut refs, ty, binding)?
+        let prefix = if binding { "lbBind" } else if word == "try_lookup" { "lbTry" } else { "lbRequire" }
+        out = "$out${src[start..lo]}$prefix$key"
+        start = cur.last_hi.to_u64()
+    }
+    reference_calls("$out${src[start..src.len]}")?
+}
+
+priv fn reference_answer(image: LiveImage, request: blood.eval.LiveRequest) -> LiveReply fails { blood.eval.Gap } {
+    for item in image.functions {
+        if !item.after.starts_with("fn ") || item.before == "lbArenaProbe" { continue }
+        if request.action is .Reference {
+            if item.after != request.term { continue }
+        } else if item.before != request.term { continue }
+        // The caller's string is never inserted into generated source.
+        return LiveReply { request: request.clone(), term: item.before.clone() }
+    }
+    if request.action is .TryLookup { return LiveReply { request: request.clone() } }
+    if request.action is .Reference { fail live_error("bind requires the installed revision") }
+    fail live_error("no live function named ${request.term}")
+}
+
+priv fn reference_mismatch(reason: str) -> bool {
+    reason.contains("type_mismatch") || reason.contains("argument_arity_mismatch") || reason.contains("convention_mismatch")
+}
+
+/// Blood requires a local callee for a computed function value. Expand an
+/// immediate lookup(name)(args) into a block. Bind the name expression once.
+priv fn reference_calls(text: str) -> str fails { blood.eval.Gap } {
+    let src = text.clone()
+    let local = "lbCallee"
+    while src.contains(local) { local = "${local}x" }
+    for _ in 0..65 {
+        let tokens = blood.parse_lex(src) ?? fail live_error("invalid lookup call")
+        let found = false
+        for i in 0..tokens.len() {
+            if !tokens[i].text.starts_with("lbRequire") || i+1 >= tokens.len() || tokens[i+1].text != "(" { continue }
+            let depth = 0u64
+            let end = 0u64
+            for j in (i+1)..tokens.len() {
+                if tokens[j].text == "(" { depth += 1 }
+                if tokens[j].text != ")" { continue }
+                depth -= 1
+                if depth != 0 { continue }
+                if end == 0 {
+                    if j+1 >= tokens.len() || tokens[j+1].text != "(" { break }
+                    end = tokens[j].span.hi.to_u64()
+                } else {
+                    let lo = tokens[i].span.lo.to_u64()
+                    let hi = tokens[j].span.hi.to_u64()
+                    src = "${src[0..lo]}({ let $local = ${src[lo..end]}; $local${src[end..hi]} })${src[hi..src.len]}"
+                    found = true
+                    break
+                }
+            }
+            if found { break }
+        }
+        if !found { return src }
+    }
+    fail live_error("too many immediate lookups")
+}
+
+/// Generic functions cannot be stored directly. Ask Blood to infer the
+/// specialization inside a concrete forwarding function.
+priv fn reference_target(image: LiveImage, name: str, ty: str, key: str) -> str fails { blood.eval.Gap } {
+    for item in image.functions {
+        if item.before != name || !item.after.starts_with("fn ") { continue }
+        let parsed = blood.parse(live_lower(item.after, image.ops)?) ?? fail live_error("invalid lookup target")
+        let .Fn { generics, params: declared, .. } = parsed.items[0].kind else { break }
+        if generics.len() == 0 { return "fn lbTarget$key() -> $ty { $name }" }
+        let cur = blood.ParseCursor { tokens: blood.parse_lex(ty) ?? fail live_error("invalid reference type"), pos: 0 }
+        let t = blood.new_surface()
+        let root = blood.parse_type(mut cur, mut t) ?? fail live_error("expected function type")
+        let .Fn { params, ret } = t.types[root.index()].kind else { fail live_error("expected function type") }
+        if params.len() != declared.len() { fail live_error("argument_arity_mismatch for $name") }
+        let inputs: Vec<str> = []
+        let args: Vec<str> = []
+        for i in 0..params.len() {
+            let p = params[i]
+            let mode = if p.binder is .Mut { "mut " } else if p.binder is .Move { "move " } else { "" }
+            let param = "${mode}arg$i"
+            inputs.push("$param: ${live_slice(ty, t.types[p.ty.index()].span)}")
+            args.push(param)
+        }
+        let result = if ret is .Some(id) { " -> ${live_slice(ty, t.types[id.index()].span)}" } else { "" }
+        return "fn lbGeneric$key(${std.text.join(inputs, ", ")})$result { $name(${std.text.join(args, ", ")}) }\nfn lbTarget$key() -> $ty { lbGeneric$key }"
+    }
+    fail live_error("no live function named $name")
+}
+
+priv fn reference_methods(image: LiveImage, refs: Vec<LiveSignatureRef>, replies: Vec<LiveReply>) -> str fails { blood.eval.Gap } {
+    let out = """
+enum Lookup<T> { Found(T), Missing, Mismatch }
+pub fn lbResolve(name: str, signature: str, mode: u64) -> u64 {
+    let empty: [u64; 0] = []
+    empty[0]
+}
+"""
+    for r in refs {
+        let ty = r.ty
+        let k = r.key
+        let literal = blood.print.quoted_item(ty)
+        let picks = ""
+        for j in 0..replies.len() {
+            let reply = replies[j]
+            if reply.request.signature != ty { continue }
+            if reply.mismatch {
+                picks = "${picks}if key == $j { return .Mismatch }\n"
+            } else if reply.term != "" {
+                // Separate parents keep lifted function identities stable as
+                // more lookup answers are added to this signature.
+                out = "$out\n${reference_target(image, reply.term, ty, "$j")?}\n"
+                picks = "${picks}if key == $j { return .Found(lbTarget$j()) }\n"
+            }
+        }
+        let methods = """
+fn lbPick$k(key: u64) -> Lookup<$ty> {
+    $picks
+    .Missing
+}
+fn lbGet$k(key: u64) -> $ty {
+    match lbPick$k(key) {
+        .Found(f) => f.clone()
+        _ => { let empty: [$ty; 0] = []; empty[key].clone() }
+    }
+}
+fn lbRequire$k(name: str) -> $ty { lbGet$k(lbResolve(name, $literal, 0)) }
+fn lbTry$k(name: str) -> Lookup<$ty> { lbPick$k(lbResolve(name, $literal, 1)) }
+"""
+        out = "$out\n$methods\n"
+        if r.bind {
+            out = "${out}fn Definition.lbBind$k(d: Definition) -> $ty { lbGet$k(lbResolve(d.source, $literal, 2)) }\n"
+        }
+        if out.len > LIVE_LIMIT { fail live_error("lookup helpers exceed session limit") }
+    }
+    move out
+}
+
+/// A durable reference stores a concrete function type and a symbolic name.
+/// The guest VM's function index never leaves its module.
+priv fn reference_spec(spec: str) -> std.text.Pair fails { blood.eval.Gap } {
+    let cur = blood.ParseCursor { tokens: blood.parse_lex(spec) ?? fail live_error("invalid reference"), pos: 0 }
+    if blood.peek_token(cur).text != "fn" { fail live_error("expected function type") }
+    let ty = live_type(mut cur, spec)?
+    if blood.peek_token(cur).text != "=" { fail live_error("expected reference target") }
+    blood.skip_token(mut cur)
+    let name = blood.peek_token(cur).text.clone()
+    if !blood.derive_out_ident_ok(name) || spec != "$ty = $name" { fail live_error("invalid reference target") }
+    std.text.Pair { before: ty, after: name }
+}
+
+priv fn reference_binding(line: str) -> Option<std.text.Pair> fails { blood.eval.Gap } {
+    if !line.starts_with("let ") || !line.contains("lookup") { return .None }
+    let cur = blood.ParseCursor { tokens: blood.parse_lex(line) ?? fail live_error("invalid binding"), pos: 1 }
+    let key = blood.peek_token(cur).text.clone()
+    blood.skip_token(mut cur)
+    let ty = ""
+    if blood.peek_token(cur).text == ":" {
+        blood.skip_token(mut cur)
+        if blood.peek_token(cur).text != "fn" { return .None }
+        ty = live_type(mut cur, line)?
+    }
+    if blood.peek_token(cur).text != "=" { return .None }
+    blood.skip_token(mut cur)
+    if blood.peek_token(cur).text != "lookup" { return .None }
+    blood.skip_token(mut cur)
+    if blood.peek_token(cur).text == "<" {
+        blood.skip_token(mut cur)
+        if blood.peek_token(cur).text != "fn" { fail live_error("expected function type") }
+        let explicit = live_type(mut cur, line)?
+        if ty != "" && live_shape(ty)? != live_shape(explicit)? { fail live_error("conflicting function types") }
+        ty = explicit
+        if blood.peek_token(cur).text != ">" { fail live_error("expected >") }
+        blood.skip_token(mut cur)
+    }
+    if ty == "" || blood.peek_token(cur).text != "(" { return .None }
+    blood.skip_token(mut cur)
+    let lit = blood.peek_token(cur).text.clone()
+    blood.skip_token(mut cur)
+    if blood.peek_token(cur).text != ")" { return .None }
+    blood.skip_token(mut cur)
+    if !(blood.peek_kind(cur) is blood.Tok.End) { return .None }
+    if lit.len < 3 || !lit.starts_with("\"") || !lit.ends_with("\"") { fail live_error("saved lookup needs a literal name") }
+    let name = lit[1..lit.len-1]
+    let spec = "$ty = $name"
+    let _ = reference_spec(spec)?
+    .Some(std.text.Pair { before: key, after: spec })
+}

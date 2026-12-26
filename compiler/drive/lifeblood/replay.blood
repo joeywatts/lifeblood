@@ -5,6 +5,7 @@ priv struct LiveReply {
     priv request: blood.eval.LiveRequest
     priv arena: LiveArena = LiveArena {}
     priv term: str = ""
+    priv mismatch: bool = false
 }
 
 priv const LIVE_COLLECT: str = """
@@ -122,6 +123,8 @@ priv fn live_resolve(mut s: LiveSession, mut p: blood.eval.LiveProgram, mut draf
         if replies.len() >= 24 || stats.steps > 1000000 { fail live_error("live compilation budget") }
         let reply = if request.action is .Tree {
             live_answer(mut s, mut draft, replies, request, mut stats)?
+        } else if request.action is .Lookup | .TryLookup | .Reference {
+            reference_answer(draft, request)?
         } else {
             if request.action is .Install {
                 if expand { fail live_error("cannot install during macro expansion") }
@@ -130,7 +133,14 @@ priv fn live_resolve(mut s: LiveSession, mut p: blood.eval.LiveProgram, mut draf
             definition_answer(mut s, mut draft, replies, request, p, value, mut stats)?
         }
         replies.push(move reply)
-        let updated = live_prepare(mut s, draft, mut stats, replies)?
+        let updated = try { live_prepare(mut s, draft, mut stats, replies)? } catch {
+            blood.eval.Gap { what } => {
+                if !(request.action is .TryLookup) || !reference_mismatch(what) { fail live_error(what) }
+                let last = replies.len() - 1
+                replies[last].mismatch = true
+                live_prepare(mut s, draft, mut stats, replies)?
+            }
+        }
         updated.resume_after(p, move value)?
         p = move updated
         stats.resumes += 1

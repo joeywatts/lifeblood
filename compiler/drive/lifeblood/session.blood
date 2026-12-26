@@ -86,16 +86,27 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
     if image.scratch != "" {
         text = "$text${image.scratch}\n"
     } else {
-        text = "${text}fn cell() -> $ty {\n"
-        for item in image.values {
+        let locals = ""
+        for i in 0..image.values.len() {
+            let item = image.values[i]
+            if item.after.starts_with("fn") {
+                let spec = reference_spec(item.after)?
+                text = "$text${reference_target(image, spec.after, spec.before, "V$i")?}\n"
+                locals = "${locals}let ${item.before} = lbTargetV$i()\n"
+                continue
+            }
             let value = if item.after.starts_with("LbTree") { item.after.clone() } else if item.after.starts_with("quote ") || item.after == "true" || item.after == "false" { live_lower(item.after, image.ops)? } else { "${item.after}u64" }
-            text = "${text}let ${item.before} = $value\n"
+            locals = "${locals}let ${item.before} = $value\n"
         }
+        text = "${text}fn cell() -> $ty {\n$locals"
         let body = if image.body == "" { "0u64" } else { live_lower(image.body, image.ops)? }
         text = "$text($body\n)\n}\n"
     }
+    let refs: Vec<LiveSignatureRef> = []
+    text = reference_lower(text, mut refs)?
+    if refs.len() != 0 { text = "$text\n${reference_methods(image, refs, replies)?}\n" }
     let definitions = live_uses_definitions(text)
-    let reflective = definitions || (image.families.len() != 0 && live_uses_methods(text))
+    let reflective = refs.len() != 0 || definitions || (image.families.len() != 0 && live_uses_methods(text))
     if reflective { text = "$text\n${live_methods(image, replies)?}\n" }
     if definitions { text = "$text\n${definition_methods(image, replies)?}\n" }
     if text.contains("Arena") || text.contains("NodeKind") || text.contains("-> Edit") {
@@ -264,6 +275,13 @@ priv fn live_submit(mut s: LiveSession, input: str, mut stats: LiveMetrics) -> s
         s.last = [move p]
         s.image = move draft
         return reply
+    }
+    if reference_binding(line)? is .Some(binding) {
+        live_put(mut draft.values, binding.before, binding.after)?
+        let p = live_prepare(mut s, draft, mut stats)?
+        s.last = [move p]
+        s.image = move draft
+        return "defined ${binding.before}"
     }
     let key = ""
     draft.code = false

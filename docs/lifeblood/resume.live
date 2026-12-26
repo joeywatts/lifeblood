@@ -1,0 +1,6 @@
+let price: Code<u64> = quote { 40 + 2 * 1 }
+fn simplify(a: Arena, n: Node) -> Edit { match n.kind { .Binary("*") => if a.child(n, 1).text == "1" { .Use(n.first) } else { .Keep }, _ => .Keep } }
+fn transform(q: Code<u64>, visit: fn(Arena, Node) -> Edit) -> u64 { let a = q.arena(); let x = q.rewrite(visit); let b = x.arena(); a.size + b.size + x.eval() }
+fn once(q: Code<u64>, n: u64) -> u64 { let total = 0u64; for i in 0..n { total += 1 }; total + transform(q, simplify) }
+once(price, 1000)
+:save resume.image

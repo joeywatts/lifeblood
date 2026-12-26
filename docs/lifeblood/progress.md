@@ -83,3 +83,11 @@ Built with Blood 0.0.23 and Clang 19 in dev mode. With :stats before preview(fil
 Next work should address splice scope for nontrivial edits, exposing named declarations as typed values, and avoiding pure replay before adding effects. Keep the compiler answer lifetime separate from the image format.
 
 Verification passed the focused image suite (nine executed, one cached), strict kaizen against 316c6fdc and the full live integration checker through two restarts. Coverage includes dynamic selection, splices, no-op preservation, higher-order visitors, invalid edits, visitor traps, macro expansion and headless execution. Checked separately that headless execution preserved the image bytes and returned status 1 on an empty image. No workspace-wide compiler test or lint verdict.
+
+## M7 · from 45a9755c
+
+Pushed M6 to origin. M7 is local on lifeblood/m7. [Resumable reflection](resume.md) describes the saved interpreter state, checked relinking, limits and reproduction steps. A live compiler miss now returns a suspended computation. The driver consumes it to inject the answer into the destination register. The checked draft is published on success.
+
+With Blood 0.0.23 and Clang 19 in dev mode, the 1,000-iteration prefix in resume.live cost 23,000 VM steps both cold and warm. M6 used 92,000 cold. The comparison subtracts the same calculation with zero iterations. Three cold requests shared a clock. A near-limit run trapped after resumption and preserved the previous answer. A nested visitor acquired a second arena and returned 5 both cold and warm.
+
+During development a lookup retained across a rewrite read the new root on a cold run. A separate generated parent per lookup fixed the problem. The checker reads both root texts across suspensions. Re-lowering every warm function at each relink increased cold word generation from 625 to 1,371 in an intermediate build. The final implementation uses fresh lazy bytecode for the new module. Keep the same-draft restriction. Before adding external effects, specify cancellation, resource release and failures after an external operation.

@@ -36,7 +36,9 @@ The first command authors the image. The second opens it, checks and runs the sa
 * `q.rewrite(visit)` takes a Blood function of type `fn(Arena, Node) -> Edit`. The visitor sees the original snapshot for every node. The compiler checks all edits together against T before the new code can run. An all-Keep pass returns the original tree with splices intact. A failed edit aborts the calculation.
 * `q.eval()` returns T. Code can also be returned, passed on or bound in the image. Arena lookup functions and node numbers are temporary.
 
-## Implementation
+## M6 implementation history
+
+[M7](resume.md) supersedes the replay mechanism below. The guest API and saved image format are unchanged.
 
 The [VM bridge](../../compiler/eval/live_bridge.blood) recognizes generated demand calls only in an enabled live program. It copies the code constructor tree, result family and edit data out of the VM heap. The [session](../../compiler/drive/lifeblood/replay.blood) asks the resident compiler for a snapshot or a checked replacement. It adds the answer to a generated module and restarts the pure calculation. Requests match by structural equality, including the edit list. Selecting different values at the same call site is supported.
 

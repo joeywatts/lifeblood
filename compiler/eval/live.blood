@@ -6,6 +6,7 @@ pub struct LiveProgram {
     priv module: compiler.BirModule
     priv callees: Vec<Option<u32>>
     priv bc: ByteCode
+    priv bridge: LiveBridge = LiveBridge {}
 }
 
 /// Prepare the entry and retain its lazy bytecode between evaluations.
@@ -20,6 +21,7 @@ pub fn live_program(move m: compiler.BirModule) -> LiveProgram {
 pub struct LiveResult {
     pub source: str
     pub tree: str
+    pub request: Option<LiveRequest> = .None
 }
 
 priv fn live_read_tree(h: Heap, v: Val, expand: bool, slots: Vec<str>, ops: Vec<str>, depth: u64, mut count: u64, pred: bool, scope: u64, prefix: str) -> LiveResult fails { Gap } {
@@ -196,8 +198,19 @@ pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>,
     let before = p.bc.words.len()
     let args: Vec<Val> = []
     if edit_at is .Some(i) { args.push(.Bits(i)) }
-    let result = eval_run_loop(p.module, p.callees, entry, args, mut h,
-        meta_hosts_empty(), mut cap, mut p.bc, mut clk, mut cov, mut deadline, FIBER_SEED)?
+    p.bridge.pending = .None
+    let result = try {
+        eval_run_with_bridge(p.module, p.callees, entry, args, mut h,
+            meta_hosts_empty(), mut cap, mut p.bc, mut clk, mut cov, mut deadline, FIBER_SEED, mut p.bridge)?
+    } catch {
+        Gap { what } => {
+            if p.bridge.pending is .Some(_) {
+                return (LiveResult { source: "", tree: "", request: p.bridge.pending.clone() }, p.bc.words.len() - before, clk.steps)
+            }
+            fail Gap { what }
+        }
+        _ => ?
+    }
     let count = 0u64
     let value = if edit_at is .Some(_) { live_edit(h, result.value)? } else if general {
         let ty = p.module.functions[entry.to_u64()].function.return_type

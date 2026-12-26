@@ -1,0 +1,60 @@
+/// Only copied trees and edits cross VM runs. No CellId survives a replay.
+namespace blood.eval
+
+@derive(Eq)
+pub struct LiveChange {
+    pub kind: str
+    pub text: str
+}
+
+@derive(Eq)
+pub struct LiveRequest {
+    pub family: u64
+    pub term: str
+    pub rewrite: bool
+    pub changes: Vec<LiveChange>
+}
+
+priv struct LiveBridge {
+    priv calls: Vec<Option<u64>> = []
+    priv known: Vec<LiveRequest> = []
+    priv pending: Option<LiveRequest> = .None
+}
+
+/// Only an explicitly enabled live program can issue compiler requests.
+pub fn LiveProgram.enable_requests(mut p: LiveProgram, known: Vec<LiveRequest>) {
+    p.bridge.known = known.clone()
+    p.bridge.calls = Vec.filled(p.module.functions.len(), Option<u64>.None)
+    for n in p.module.names {
+        let suffix = std.text.strip_prefix(n.name, "app:live.lbDemand") ?? continue
+        let family = std.num.parse_u64(suffix) ?? continue
+        if n.def.to_u64() >= p.callees.len() { continue }
+        if p.callees[n.def.to_u64()] is .Some(i) { p.bridge.calls[i.to_u64()] = .Some(family) }
+    }
+}
+
+priv fn live_request_index(mut b: LiveBridge, m: compiler.BirModule, h: Heap, func: u32, vals: Vec<Val>) -> u64 fails { Gap } {
+    let family = b.calls[func.to_u64()] ?? fail Gap { what: "unregistered live call" }
+    let params = m.functions[func.to_u64()].function.params
+    if vals.len() != 3 || params.len() != 3 { fail Gap { what: "bad live call" } }
+    let count = 0u64
+    let term = live_data(m, params[0].ty, h, vals[0], true, 0, mut count)?
+    let rewrite = scalar_bool(vals[1])?
+    let changes: Vec<LiveChange> = []
+    let cursor = vals[2].clone()
+    let bytes = 0u64
+    loop {
+        let .Enum { variant, fields } = heap_try_get(h, heap_id(cursor)?)? else { fail Gap { what: "bad edit list" } }
+        if variant == 0 && fields.len() == 0 { break }
+        if variant != 1 || fields.len() != 2 || changes.len() >= 512 { fail Gap { what: "invalid edit list" } }
+        let edit = live_edit(h, fields[0])?
+        bytes += edit.source.len
+        if bytes > 32768 { fail Gap { what: "edit payload limit" } }
+        changes.push(LiveChange { kind: edit.tree.clone(), text: edit.source.clone() })
+        cursor = fields[1].clone()
+    }
+    let request = LiveRequest { family, term, rewrite, changes }
+    for i in 0..b.known.len() { if b.known[i] == request { return i } }
+    b.pending = .Some(move request)
+    fail Gap { what: "live compiler request" }
+}

@@ -1,9 +1,10 @@
 /// Exercise the actual stdin protocol, including failures that cross a VM run.
 namespace lifeblood_check
 
-priv fn start(binary: str, dir: str, image: str = "") -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+priv fn start(binary: str, dir: str, image: str = "", output: str = "") -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
     let cmd = std.sys.command(binary)
     if image != "" { cmd.args.push("run"); cmd.args.push(image.clone()) }
+    if output != "" { cmd.args.push(output.clone()) }
     cmd.cwd = dir.clone()
     std.sys.spawn_io(cmd, std.sys.SpawnOptions {
         stdin: .Pipe, stdout: .Capture, stderr: .Inherit, own_group: true, reset_sigpipe: true
@@ -75,7 +76,7 @@ priv fn restored(mut c: std.sys.IoChild, path: str, stage: u64) needs { std.sys.
 }
 
 priv fn run_stage(binary: str, dir: str, script: str, stage: u64, path: str, bench: bool)
-    needs { std.sys.Clock, std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    needs { std.sys.Clock, std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     std.sys.Fs.make_dir_all(dir)?
     let c = start(binary, dir)?
     try {
@@ -93,6 +94,7 @@ priv fn run_stage(binary: str, dir: str, script: str, stage: u64, path: str, ben
             arena_checks(mut c, "$path.arena", stage)?
             replay_checks(mut c, "$path.replay", stage)?
             if stage == 0 { resume_checks(mut c, "$path.resume")? }
+            definition_checks(mut c, "$path.functions", stage)?
         }
     } catch {
         err => { c.abort(); fail err }
@@ -105,6 +107,14 @@ priv fn run_stage(binary: str, dir: str, script: str, stage: u64, path: str, ben
         worker.close_stdin()
         try { expect(mut worker, "", "90")? } catch { err => { worker.abort(); fail err } }
         if !(worker.wait()? is .Code { code: 0 }) { fail std.sys.io(.Invalid, "headless exit") }
+        let input = std.sys.Fs.read_text("docs/lifeblood/upgrade.image")?
+        std.sys.Fs.write_atomic("$path.start", input.clone())?
+        let writer = start(binary, dir, "$path.start", "$path.functions")?
+        writer.close_stdin()
+        try { expect(mut writer, "", "42")? } catch { err => { writer.abort(); fail err } }
+        if !(writer.wait()? is .Code { code: 0 }) || std.sys.Fs.read_text("$path.start")? != input {
+            fail std.sys.io(.Invalid, "saving a headless draft")
+        }
     }
     if bench { startups(binary, dir)? }
 }

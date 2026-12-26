@@ -1,0 +1,58 @@
+/// Exercise guest edits in one session and reopen a headless upgrade twice.
+namespace lifeblood_check
+
+priv fn definition_checks(mut c: std.sys.IoChild, path: str, stage: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if stage != 0 {
+        expect(mut c, ":open $path", "opened")?
+        expect(mut c, "price(19)", "=> 21")?
+        expect(mut c, "bonus(19)", "=> 42")?
+        expect(mut c, "definitions().count", "=> 4")?
+        expect(mut c, "upgrade()", "=> 42")?
+        return
+    }
+    std.sys.Fs.write_atomic("$path.empty", "lifeblood 4 blood-template-v1\nend\n")?
+    expect(mut c, ":open $path.empty", "opened")?
+    expect(mut c, "fn price(x: u64) -> u64 { x + 1 }", "defined price")?
+    expect(mut c, "fn bump(a: Arena, n: Node) -> Edit { match n.kind { .Literal(\"1\") => .Number(2), _ => .Keep } }", "defined bump")?
+    expect(mut c, "definitions().count", "=> 2")?
+    expect(mut c, "definitions().contains(\"price\")", "=> true")?
+    expect(mut c, "definitions().at(0).name == \"price\"", "=> true")?
+    expect(mut c, "definition(\"price\").result == \"u64\"", "=> true")?
+    expect(mut c, "definition(\"price\").arity", "=> 1")?
+    expect(mut c, "definition(\"price\").arena().size", "=> 3")?
+    expect(mut c, "fn raise(d: Definition) -> Definition { d.rewrite(bump) }", "defined raise")?
+    expect(mut c, "fn change() -> u64 { let d = definition(\"price\"); let old = price(40); let next = raise(d).install(); old + price(40) }", "defined change")?
+    expect(mut c, "change()", "=> 83")?
+    expect(mut c, "price(40)", "=> 42")?
+    expect(mut c, "definition(\"price\").call(40)", "=> 42")?
+    expect(mut c, "fn add() -> u64 { let next = new_definition(\"fn square(x: u64) -> u64 { x * x }\"); next.install().call(7) }", "defined add")?
+    expect(mut c, "add()", "=> 49")?
+    expect(mut c, "definitions().contains(\"square\")", "=> true")?
+    expect(mut c, "square(8)", "=> 64")?
+    expect(mut c, "fn failAfter() -> u64 { let x = new_definition(\"fn price(x: u64) -> u64 { x + 8 }\").install(); let empty: [u64; 0] = []; empty[0] }", "defined failAfter")?
+    expect(mut c, "failAfter()", "trap")?
+    expect(mut c, ":run", "=> 64")?
+    expect(mut c, "price(40)", "=> 42")?
+    expect(mut c, "fn active() -> u64 { let d = new_definition(\"fn active() -> u64 { 6 }\").install(); 5 }", "defined active")?
+    expect(mut c, "active()", "error")?
+    expect(mut c, "fn invalid() -> u64 { let bad = new_definition(\"fn price(x: u64) -> bool { true }\").install(); 9 }", "defined invalid")?
+    expect(mut c, "invalid()", "error")?
+    expect(mut c, ":run", "=> 42")?
+    expect(mut c, "price(40)", "=> 42")?
+    expect(mut c, "fn twice() -> u64 { let before = definition(\"price\"); let changed = new_definition(\"fn price(x: u64) -> u64 { x + 20 }\").install(); let x = price(1); let y = before.install(); x + price(1) }", "defined twice")?
+    expect(mut c, "twice()", "=> 24")?
+    expect(mut c, ":run", "=> 24")?
+    expect(mut c, "price(40)", "=> 42")?
+    expect(mut c, "fn copyPrice(d: Definition) -> u64 { let copy = d.renamed(\"second\").install(); copy.call(40) }", "defined copyPrice")?
+    expect(mut c, "copyPrice(definition(\"price\"))", "=> 42")?
+    expect(mut c, "second(7)", "=> 9")?
+    expect(mut c, "definition(\"price\").source == definition(\"second\").source", "=> false")?
+    expect(mut c, "fn stale() -> u64 { let d = definition(\"price\"); let revised = new_definition(\"fn price(x: u64) -> u64 { x + 9 }\").install(); d.call(1) }", "defined stale")?
+    expect(mut c, "stale()", "error")?
+    expect(mut c, "price(1)", "=> 3")?
+    expect(mut c, "fn nope() -> u64 { let d = new_definition(\"fn rejected(x: u64) -> u64 { true }\"); 5 }", "defined nope")?
+    expect(mut c, "nope()", "error")?
+    expect(mut c, "definitions().contains(\"rejected\")", "=> false")?
+    expect(mut c, "fn sourceCheck() -> u64 { let d = definition(\"price\"); let a = d.arena(); let other = d.renamed(\"again\").install(); if a.node(a.root).kind is .Binary(\"+\") { other.call(5) } else { 0 } }", "defined sourceCheck")?
+    expect(mut c, "sourceCheck()", "=> 7")?
+}

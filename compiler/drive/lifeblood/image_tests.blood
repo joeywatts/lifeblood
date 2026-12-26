@@ -116,3 +116,24 @@ test "guest rewrite needs exactly one edit per node and rejects overlaps" {
     assert (try arena_apply(a, [r.clone(), k.clone(), r.clone()])).ok() is .None
     assert arena_apply(a, [k, r.clone(), r])? == "(4) + (4)"
 }
+
+test "image reflection recognizes identifiers and ignores string contents" {
+    assert live_uses_definitions("definitions().at(0)")
+    assert live_uses_definitions("fn first() -> Definition { definition(\"a\") }")
+    assert !live_uses_definitions("fn definitionCount() -> str { \"new_definition\" }")
+    assert !live_uses_definitions("fn second() -> u64 { 2 }")
+}
+
+test "replacement header compares signature tokens and excludes bodies" {
+    let prior = definition_header("fn price(x: u64) -> u64 { x + 1 }")?
+    assert prior == definition_header("fn price(x:u64)->u64 { x * 3 }")?
+    assert prior != definition_header("fn price(x: u64) -> bool { true }")?
+    assert (try definition_header("struct Movie { year: u64 }")).ok() is .None
+}
+
+test "definition actions distinguish inspection and installation of the same source" {
+    let q = blood.eval.LiveRequest { action: .Inspect, family: 0, term: "fn f() -> u64 { 1 }", rewrite: false, changes: [] }
+    let write = q.clone()
+    write.action = .Install
+    assert q != write
+}

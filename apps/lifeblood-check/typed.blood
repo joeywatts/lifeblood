@@ -5,7 +5,7 @@ priv fn typed(mut c: std.sys.IoChild, path: str, stage: u64) needs { std.sys.Fs 
     if stage == 0 {
         expect(mut c, "let short: Expr<bool> = quote { it < 120 }", "code (< it 120)")?
         expect(mut c, "let ok = quote { $$short && it >= 60 }", "code (&& (< it 120) (>= it 60))")?
-        expect(mut c, "fn limit(p: Expr<bool>) -> Expr<u64> { match p { quote { it < $$n } => n.clone(), _ => quote { 0 } } }", "defined limit")?
+        expect(mut c, "fn cutoff(p: Expr<bool>) -> Expr<u64> { match p { quote { it < $$n } => n.clone(), _ => quote { 0 } } }", "defined cutoff")?
         expect(mut c, "macro once(x, y) = quote { let tmp = $$x; tmp + tmp + $$y }", "defined once")?
         expect(mut c, "fn clash(lbLocal0: u64) -> u64 { once!(10, lbLocal0) }", "defined clash")?
         expect(mut c, "macro under(x: Expr<u64>) -> Expr<bool> { quote { $$x < 120 } }", "defined under")?
@@ -17,8 +17,8 @@ priv fn typed(mut c: std.sys.IoChild, path: str, stage: u64) needs { std.sys.Fs 
     }
     expect(mut c, ":open $path", "opened")?
     expect(mut c, ":run", "code (< it 120)")?
-    expect(mut c, "eval(limit(short))", "=> 120")?
-    expect(mut c, "eval(limit(ok))", "=> 0")?
+    expect(mut c, "eval(cutoff(short))", "=> 120")?
+    expect(mut c, "eval(cutoff(ok))", "=> 0")?
     expect(mut c, "at(ok, 60)", "=> true")?
     expect(mut c, "ok.at(120)", "=> false")?
     expect(mut c, "under!(119)", "=> true")?

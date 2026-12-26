@@ -48,3 +48,10 @@ M1 pushed to origin. Development continues on local lifeblood/m2. Build the chec
 Pushed M2 to origin and verified the branch tip. Created lifeblood/m3 locally. Added a second recursive guest type for predicates, typed source annotations, structural quotation patterns and lexical locals. Format 3 retains the result kind and accepts prior headers. See [scope and limitations](typed.md).
 
 Initial worker passed the previous checker and evaluated a shadowing example to 27. Direct boolean display exposed the VM distinction between Bool and Bits. Nested expansion exposed a Let span that excludes its braces. Added fixes for both and regression cases in the integration suite.
+
+### Verification after 3c16bc86
+
+- The mixed-image check initially called its extractor limit, shadowed by a numeric M1 fixture with the same name. Renamed the extractor to cutoff. A value and a function can still collide in the live namespace. Improve the diagnostic in the next pass.
+- Built the worker and isolated checker with Blood 0.0.23 and Clang 19 as in M2. Ran /tmp/lifeblood3-check /tmp/lifeblood3 successfully across three workers. The six image tests passed (five executed, one cached). Strict kaizen passed against bb898ffc.
+- Reopened an actual M2 demo and evaluated q to 42. Reopened the M3 demo and recovered 42, false, 120 and 27. Also tested boolean calculation persistence, shadowing a quoted local, comparisons, lazy branches and a pattern transformer invoked with bang.
+- Before expanding to more types, replace signature retries with a compiler query for the result type and track scope when moving open subtrees. Current guarantees cover the supported lexical forms described in typed.md. Whole-workspace checks remain outside this focused run due to the earlier memory limit.

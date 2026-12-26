@@ -1,7 +1,7 @@
 let short: Expr<bool> = quote { it < 120 }
 at(short, 100)
-fn limit(p: Expr<bool>) -> Expr<u64> { match p { quote { it < $n } => n.clone(), _ => quote { 0 } } }
-eval(limit(short))
+fn cutoff(p: Expr<bool>) -> Expr<u64> { match p { quote { it < $n } => n.clone(), _ => quote { 0 } } }
+eval(cutoff(short))
 macro once(x, y) = quote { let tmp = $x; tmp + tmp + $y }
 let tmp = 7
 :expand once!(10, tmp)

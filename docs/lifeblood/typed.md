@@ -7,8 +7,8 @@ Build the [worker and checker](running.md). Run [typed.live](typed.live) from a 
 ```blood
 let short: Expr<bool> = quote { it < 120 }
 at(short, 100)
-fn limit(p: Expr<bool>) -> Expr<u64> { match p { quote { it < $n } => n.clone(), _ => quote { 0 } } }
-eval(limit(short))
+fn cutoff(p: Expr<bool>) -> Expr<u64> { match p { quote { it < $n } => n.clone(), _ => quote { 0 } } }
+eval(cutoff(short))
 ```
 
 The first line builds a predicate. The second supplies a movie length in minutes and returns true. The function recognizes a specific tree shape and extracts its right operand. The last line evaluates that operand to 120. A different shape takes the fallback arm. This is structural matching, so `120 > it` takes the fallback too.

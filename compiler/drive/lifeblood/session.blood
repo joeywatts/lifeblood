@@ -52,7 +52,8 @@ priv fn live_put(mut items: Vec<std.text.Pair>, name: str, value: str) fails { b
 }
 
 priv fn live_function(mut image: LiveImage, line: str) -> str fails { blood.eval.Gap } {
-    let parsed = blood.parse(live_lower(line, image.ops)?) ?? fail live_error("expected a function")
+    let header = if line.starts_with("handle ") { handle_header(line)? } else { line.clone() }
+    let parsed = blood.parse(live_lower(header, image.ops)?) ?? fail live_error("expected a function")
     if parsed.items.len() != 1 || !(parsed.items[0].kind is .Fn { .. } | .Service { .. } | .Layer { .. } | .Struct { .. } | .Enum { .. }) {
         fail live_error("expected one function, service, layer or data type")
     }
@@ -79,6 +80,7 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
     let proofs = TypeProofs { previous: s.proofs.clone() }
     let text = "namespace live\n"
     for item in image.functions {
+        if item.after.starts_with("handle ") { continue }
         let fn_src = live_lower(item.after, image.ops)?
         text = "$text$fn_src\n"
     }
@@ -106,6 +108,7 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
     }
     let refs: Vec<LiveSignatureRef> = []
     text = invocation_lower(text, image, mut proofs)?
+    text = "$text${handle_methods(image, mut proofs)?}"
     text = reference_lower(text, mut refs)?
     if refs.len() != 0 { text = "$text\n${reference_methods(image, refs, replies)?}\n" }
     let definitions = live_uses_definitions(text)
@@ -273,7 +276,7 @@ priv fn live_submit(mut s: LiveSession, input: str, mut stats: LiveMetrics) -> s
     if input.starts_with(":expand ") { return live_expand(mut s, mut draft, input[8..input.len].trim(), mut stats, true)? }
     let line = live_expand(mut s, mut draft, input, mut stats)?
     if line.starts_with("macro ") { line = short_macro(line) ?? fail live_error("invalid macro signature") }
-    if line.starts_with("service ") || line.starts_with("layer ") || line.starts_with("fn ") || line.starts_with("struct ") || line.starts_with("enum ") || line.starts_with("expose ") {
+    if line.starts_with("handle ") || line.starts_with("service ") || line.starts_with("layer ") || line.starts_with("fn ") || line.starts_with("struct ") || line.starts_with("enum ") || line.starts_with("expose ") {
         let reply = if !line.starts_with("expose ") {
             line = live_templates(mut draft, line, .None)?
             let name = live_function(mut draft, line)?

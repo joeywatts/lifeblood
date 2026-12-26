@@ -1,0 +1,16 @@
+lifeblood 4 blood-template-v1
+struct Movie { minutes: u64 }
+struct Missing { code: u64 }
+service Bonus { fn add() -> u64 }
+layer Fixed: Bonus { fn add() -> u64 { 2 } }
+layer Double: Bonus { fn add() -> u64 { 4 } }
+handle Render(m: Movie) -> u64 needs { Bonus } fails { Missing }
+struct Player { draw: Render }
+fn duration(m: Movie) -> u64 needs { Bonus } fails { Missing } { if m.minutes == 0 { fail Missing { code: 7 } }; m.minutes + Bonus.add() }
+fn plain(m: Movie) -> u64 { m.minutes }
+fn choose(name: str) -> Resolution<Render> { Render.resolve(name) }
+fn play(p: Player, x: u64) -> u64 needs { Bonus } { try { p.draw.call(Movie { minutes: x })? } catch { Missing { code } => code } }
+fn watch(name: str, x: u64) -> u64 { match choose(name) { .Found(h) => provide { Fixed } { play(Player { draw: h.clone() }, x) }, .Missing => 1, .Mismatch => 2, _ => 3 } }
+fn demo() -> u64 { let .Found(h) = Render.discover() else { return 0 }; provide { Fixed } { play(Player { draw: h.clone() }, 40) } }
+expr demo()
+end

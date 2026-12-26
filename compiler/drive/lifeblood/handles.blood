@@ -1,0 +1,82 @@
+/// A handle stores only a logical name. Generated call sites supply the
+/// complete contract and recheck eligibility after live edits.
+namespace blood.drive
+
+priv const HANDLE_RESULTS: str = """
+enum Resolution<T> { Found(T), Missing, Mismatch, Ambiguous, Stale }
+enum Invocation<T> { Returned(T), Missing, Mismatch }
+"""
+
+/// Reuse Blood's declaration grammar, including parameter conventions and
+/// effect rows. The empty body is a parse aid and is never installed.
+priv fn handle_header(line: str) -> str fails { blood.eval.Gap } {
+    let header = std.text.strip_prefix(line, "handle ") ?? fail live_error("expected handle")
+    let src = "fn $header {}"
+    let tree = blood.parse(src) ?? fail live_error("invalid handle signature")
+    if tree.items.len() != 1 { fail live_error("expected one handle") }
+    let .Fn { generics, params, fails_row, body, .. } = tree.items[0].kind else { fail live_error("expected handle signature") }
+    if tree.exprs[body.index()].span.lo.to_u64() != src.len-2 || generics.len() != 0 || fails_row is .Forwarded { .. } {
+        fail live_error("handle requires a concrete signature without a body")
+    }
+    for p in params {
+        if p.default is .Some(_) { fail live_error("handle parameters cannot have defaults") }
+    }
+    move src
+}
+
+priv fn handle_emit(c: CallContract, targets: Vec<CallContract>) -> str fails { blood.eval.Gap } {
+    let ty = c.name
+    let picks = ""
+    let calls = ""
+    let unique = ".Missing"
+    for target in targets {
+        // No speculative match between two unresolved witnesses.
+        if c.key == "" || target.key != c.key { continue }
+        let name = blood.print.quoted_item(target.name)
+        let found = ".Found($ty { name: $name })"
+        unique = if unique == ".Missing" { found.clone() } else { ".Ambiguous" }
+        picks = "${picks}if name == $name { return $found }\n"
+        calls = "${calls}if h.name == $name { return .Returned(${target.name}(${c.args})${c.propagate}) }\n"
+        if picks.len + calls.len > LIVE_LIMIT { fail live_error("handle exceeds session limit") }
+    }
+    """
+struct $ty { name: str }
+fn $ty.resolve(name: str) -> Resolution<$ty> {
+    $picks
+    if definitions().contains(name) { .Mismatch } else { .Missing }
+}
+fn $ty.discover() -> Resolution<$ty> { $unique }
+fn $ty.from_definition(d: Definition) -> Resolution<$ty> {
+    if !definitions().contains(d.name) { return .Missing }
+    if definition(d.name).source != d.source { return .Stale }
+    $ty.resolve(d.name)
+}
+fn $ty.try_call(h: $ty${c.params}) -> Invocation<${c.result}>${c.rows} {
+    $calls
+    if definitions().contains(h.name) { .Mismatch } else { .Missing }
+}
+fn $ty.call(h: $ty${c.params}) -> ${c.result}${c.rows} {
+    match h.try_call(${c.args})${c.propagate} {
+        .Returned(value) => value.clone()
+        _ => { let empty: [${c.result}; 0] = []; empty[0].clone() }
+    }
+}
+"""
+}
+
+priv fn handle_methods(image: LiveImage, mut proofs: TypeProofs) -> str fails { blood.eval.Gap } {
+    let out = ""
+    let targets: Vec<CallContract> = []
+    for item in image.functions {
+        if !item.after.starts_with("handle ") { continue }
+        if out == "" {
+            targets = call_candidates(image, mut proofs)?
+            out = "\n$HANDLE_RESULTS\n"
+        }
+        let spec = std.text.Pair { before: item.before.clone(), after: handle_header(item.after)? }
+        let contract = call_contract(spec, image.ops, mut proofs)? ?? fail live_error("invalid handle contract")
+        out = "$out${handle_emit(contract, targets)?}\n"
+        if out.len > LIVE_LIMIT { fail live_error("too many handle methods") }
+    }
+    move out
+}

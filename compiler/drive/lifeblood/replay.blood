@@ -1,6 +1,4 @@
-/// Pure guest evaluation may ask for a new checked tree. Restart the same
-/// calculation with a typed answer compiled into the next module. The VM
-/// matches requests by the complete code value and edits, never call order.
+/// Compile a requested answer while the VM owns the suspended entry.
 namespace blood.drive
 
 priv struct LiveReply {
@@ -51,7 +49,10 @@ priv fn live_methods(image: LiveImage, replies: Vec<LiveReply>) -> str fails { b
                 writes = "${writes}if key == $j { return ${r.term} }\n"
             } else {
                 out = "$out${arena_lookup(r.arena, "lbLookup$j")?}\n"
-                reads = "${reads}if key == $j { return Arena { root: ${r.arena.root}, size: ${r.arena.nodes.len()}, read: lbLookup$j } }\n"
+                // Function values can use lifted wrappers identified by parent
+                // and ordinal. Keep each lookup in a separate stable parent.
+                out = "${out}fn lbSnapshot$j() -> Arena { Arena { root: ${r.arena.root}, size: ${r.arena.nodes.len()}, read: lbLookup$j } }\n"
+                reads = "${reads}if key == $j { return lbSnapshot$j() }\n"
             }
         }
         let methods = """
@@ -61,6 +62,9 @@ pub fn lbDemand$i(q: LbTree$i, write: bool, edits: LbChanges) -> u64 {
 }
 fn LbTree$i.arena(q: LbTree$i) -> Arena {
     let key = lbDemand$i(q, false, .End)
+    lbRead$i(key)
+}
+fn lbRead$i(key: u64) -> Arena {
     $reads
     Arena { root: 0, size: 0, read: lbMissing }
 }
@@ -69,6 +73,9 @@ fn LbTree$i.rewrite(q: LbTree$i, visit: fn(Arena, Node) -> Edit) -> LbTree$i {
     let edits = lbCollect(a, visit)
     if edits is .End { return q.clone() }
     let key = lbDemand$i(q, true, edits)
+    lbWrite$i(key, q)
+}
+fn lbWrite$i(key: u64, q: LbTree$i) -> LbTree$i {
     $writes
     q.clone()
 }
@@ -114,7 +121,10 @@ priv fn live_resolve(mut s: LiveSession, mut p: blood.eval.LiveProgram, mut draf
         if replies.len() >= 24 || stats.steps > 1000000 { fail live_error("live compilation budget") }
         let reply = live_answer(mut s, mut draft, replies, request, mut stats)?
         replies.push(move reply)
-        p = live_prepare(mut s, draft, mut stats, replies)?
+        let updated = live_prepare(mut s, draft, mut stats, replies)?
+        updated.resume_after(p, move value)?
+        p = move updated
+        stats.resumes += 1
         value = live_execute(mut p, draft, mut stats, expand, slots)?
     }
     move value

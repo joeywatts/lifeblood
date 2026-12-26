@@ -9,6 +9,7 @@ priv struct LiveMetrics {
     priv edits: u64 = 0
     priv query_ns: u64 = 0
     priv words: u64 = 0
+    priv resumes: u64 = 0
     priv steps: u64 = 0
 }
 
@@ -380,7 +381,7 @@ pub fn lifeblood() -> u8 {
                     blood.eval.Trap { .. } => "trap"
                 }
                 if s.verbose {
-                    std.os.print("edits=${m.edits} checks=${m.checks} sessions=${m.hits} query_ns=${m.query_ns} words=${m.words} steps=${m.steps} ")?
+                    std.os.print("edits=${m.edits} checks=${m.checks} sessions=${m.hits} query_ns=${m.query_ns} resumes=${m.resumes} words=${m.words} steps=${m.steps} ")?
                 }
                 std.os.print("$reply\n")?
             }

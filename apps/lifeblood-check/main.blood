@@ -97,6 +97,7 @@ priv fn run_stage(binary: str, dir: str, script: str, stage: u64, path: str, ben
             definition_checks(mut c, "$path.functions", stage)?
             reference_checks(mut c, "$path.references", stage)?
             signature_checks(mut c, "$path.discovery", stage)?
+            effect_checks(mut c, "$path.effects", stage)?
         }
     } catch {
         err => { c.abort(); fail err }
@@ -175,4 +176,52 @@ priv fn signature_checks(mut c: std.sys.IoChild, path: str, stage: u64)
     expect(mut c, "definitions().select(type_of<fn(Movie) -> Card>()) is .Ambiguous", "=> true")?
     expect(mut c, "lookup<fn(Movie) -> Card>(\"local\")(moon()).duration", "=> 100")?
     expect(mut c, "demo()", "=> 0")?
+}
+
+priv fn effect_checks(mut c: std.sys.IoChild, path: str, stage: u64)
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if stage == 0 { std.sys.Fs.write_atomic(path, std.sys.Fs.read_text("docs/lifeblood/effects.image")?)? }
+    expect(mut c, ":open $path", "opened")?
+    expect(mut c, ":run", "=> 42")?
+    expect(mut c, ":run", "=> 42")?
+    expect(mut c, "local(\"render\", 40)", "=> 43")?
+    if stage != 0 { return }
+    expect(mut c, "discover(40)", "=> 42")?
+    expect(mut c, ":save $path", "saved")?
+    expect(mut c, "type_of<Movie>().same(type_of<live.Movie>())", "=> true")?
+    expect(mut c, "struct Film { minutes: u64 }", "defined Film")?
+    expect(mut c, "type_of<Movie>().same(type_of<Film>())", "=> false")?
+    expect(mut c, "type_of<fn([Movie; 2])>().same(type_of<fn([live.Movie; 2]) -> ()>())", "=> true")?
+    expect(mut c, "type_of<fn(mut Movie)>().same(type_of<fn(Movie)>())", "=> false")?
+    expect(mut c, "type_of<[Movie; 2]>().same(type_of<[Movie; 3]>())", "=> false")?
+    expect(mut c, "definition(\"render\").signature.effects.services.contains(service_of<Bonus>())", "=> true")?
+    expect(mut c, "definition(\"render\").signature.same_contract(definition(\"duration\").signature)", "=> true")?
+    expect(mut c, "definition(\"plain\").signature.same_contract(definition(\"duration\").signature)", "=> false")?
+    expect(mut c, "local(\"duration\", 40)", "=> 42")?
+    expect(mut c, "alternate(\"render\", 40)", "=> 45")?
+    expect(mut c, "local(\"duration\", 0)", "=> 7")?
+    expect(mut c, "local(\"render\", 0)", "=> 9")?
+    expect(mut c, "local(\"plain\", 40)", "trap")?
+    expect(mut c, "local(\"unknown\", 40)", "trap")?
+    expect(mut c, "fn unhandled(m: Movie) -> u64 needs { Bonus } { invoke<duration>(\"duration\", m) }", "error")?
+    expect(mut c, "fn unwired(m: Movie) -> u64 fails { Missing } { invoke<duration>(\"duration\", m)? }", "error")?
+    expect(mut c, "fn shifted(film: Movie) -> u64 needs { Bonus } fails { Missing } { film.minutes + Bonus.add() + 10 }", "defined shifted")?
+    expect(mut c, "local(\"shifted\", 40)", "=> 52")?
+    expect(mut c, "fn shifted(film: Movie) -> u64 needs { Bonus } { film.minutes + Bonus.add() }", "defined shifted")?
+    expect(mut c, "local(\"shifted\", 40)", "trap")?
+    expect(mut c, "fn bump(mut x: u64) needs { Bonus } { x += Bonus.add() }", "defined bump")?
+    expect(mut c, "fn count() -> u64 { let n = 40u64; provide { Fixed } { invoke<bump>(\"bump\", mut n) }; n }", "defined count")?
+    expect(mut c, "count()", "=> 42")?
+    expect(mut c, "fn add_now() -> u64 { let d = definition(\"duration\").renamed(\"now\").install(); provide { Fixed } { try { d.invoke<duration>(Movie { minutes: 40 })? } catch { Missing { code } => code } } }", "defined add_now")?
+    expect(mut c, "add_now()", "=> 42")?
+    expect(mut c, "local(\"now\", 40)", "=> 42")?
+    expect(mut c, "fn stale() -> u64 { let d = definition(\"duration\"); let e = new_definition(\"fn duration(m: Movie) -> u64 needs { Bonus } fails { Missing } { m.minutes + Bonus.add() + 5 }\").install(); provide { Fixed } { try { d.invoke<duration>(Movie { minutes: 40 })? } catch { Missing { code } => code } } }", "defined stale")?
+    expect(mut c, "stale()", "trap")?
+    expect(mut c, "local(\"duration\", 40)", "=> 42")?
+    expect(mut c, "service Other { fn add() -> u64 }", "defined Other")?
+    expect(mut c, "fn other(m: Movie) -> u64 needs { Other } fails { Missing } { m.minutes + Other.add() }", "defined other")?
+    expect(mut c, "local(\"other\", 40)", "trap")?
+    expect(mut c, "struct Different { code: u64 }", "defined Different")?
+    expect(mut c, "fn another(m: Movie) -> u64 needs { Bonus } fails { Different } { m.minutes + Bonus.add() }", "defined another")?
+    expect(mut c, "local(\"another\", 40)", "trap")?
 }

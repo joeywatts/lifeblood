@@ -1,0 +1,15 @@
+lifeblood 4 blood-template-v1
+struct Movie { minutes: u64 }
+struct Missing { code: u64 }
+service Bonus { fn add() -> u64 }
+layer Fixed: Bonus { fn add() -> u64 { 2 } }
+layer Double: Bonus { fn add() -> u64 { 4 } }
+fn duration(m: Movie) -> u64 needs { Bonus } fails { Missing } { if m.minutes == 0 { fail Missing { code: 7 } }; m.minutes + Bonus.add() }
+fn render(film: live.Movie) -> u64 needs { live.Bonus } fails { live.Missing } { if film.minutes == 0 { fail Missing { code: 9 } }; film.minutes + Bonus.add() + 1 }
+fn plain(m: Movie) -> u64 { m.minutes }
+fn dispatch(name: str, m: Movie) -> u64 needs { Bonus } { try { invoke<duration>(name, m)? } catch { Missing { code } => code } }
+fn local(name: str, x: u64) -> u64 { provide { Fixed } { dispatch(name, Movie { minutes: x }) } }
+fn alternate(name: str, x: u64) -> u64 { provide { Double } { dispatch(name, Movie { minutes: x }) } }
+fn discover(x: u64) -> u64 { let ds = definitions(); for i in 0..ds.count { let d = ds.at(i); let s = d.signature; if s.shape.same(type_of<fn(Movie) -> u64>()) && s.effects.services.contains(service_of<Bonus>()) && s.effects.errors.contains(type_of<Missing>()) { provide { Fixed } { return try { d.invoke<duration>(Movie { minutes: x })? } catch { Missing { code } => code } } } }; 0 }
+expr discover(40)
+end

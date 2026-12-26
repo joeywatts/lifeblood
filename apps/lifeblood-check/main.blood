@@ -92,6 +92,7 @@ priv fn run_stage(binary: str, dir: str, script: str, stage: u64, path: str, ben
             templates(mut c, "$path.templates", stage)?
             arena_checks(mut c, "$path.arena", stage)?
             replay_checks(mut c, "$path.replay", stage)?
+            if stage == 0 { resume_checks(mut c, "$path.resume")? }
         }
     } catch {
         err => { c.abort(); fail err }

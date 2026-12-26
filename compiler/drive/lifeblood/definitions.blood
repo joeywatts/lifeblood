@@ -46,22 +46,22 @@ priv fn live_uses_definitions(text: str) -> bool {
     false
 }
 
-priv fn definition_value(source: str, ops: Vec<str>) -> str fails { blood.eval.Gap } {
+priv fn definition_value(source: str, ops: Vec<str>, mut proofs: TypeProofs) -> str fails { blood.eval.Gap } {
     let src = live_lower(source, ops)?
     let parsed = blood.parse(src) ?? fail live_error("invalid function")
     if parsed.items.len() != 1 { fail live_error("expected one function") }
     let item = parsed.items[0]
     let .Fn { params, ret, .. } = item.kind else { fail live_error("expected function") }
     let result = if ret is .Some(id) { live_slice(src, parsed.types[id.index()].span) } else { "()" }
-    "Definition { name: ${blood.print.quoted_item(item.name)}, source: ${blood.print.quoted_item(source)}, arity: ${params.len()}, result: ${blood.print.quoted_item(result)}, signature: ${signature_value(src, parsed, result)?} }"
+    "Definition { name: ${blood.print.quoted_item(item.name)}, source: ${blood.print.quoted_item(source)}, arity: ${params.len()}, result: ${blood.print.quoted_item(result)}, signature: ${signature_value(src, parsed, result, mut proofs)?} }"
 }
 
-priv fn definition_methods(image: LiveImage, replies: Vec<LiveReply>) -> str fails { blood.eval.Gap } {
+priv fn definition_methods(image: LiveImage, replies: Vec<LiveReply>, mut proofs: TypeProofs) -> str fails { blood.eval.Gap } {
     let entries = ""
     let count = 0u64
     for item in image.functions {
         if !item.after.starts_with("fn ") || item.before == "lbArenaProbe" { continue }
-        let value = definition_value(item.after, image.ops)?
+        let value = definition_value(item.after, image.ops, mut proofs)?
         entries = "${entries}if i == $count { return $value }\n"
         count += 1
     }
@@ -79,7 +79,7 @@ priv fn definition_methods(image: LiveImage, replies: Vec<LiveReply>) -> str fai
                 bodies = "${bodies}if key == $j { return lbSnapshot$j() }\n"
             }
             .Bind => calls = "${calls}if key == $j { return ${r.term}(x) }\n"
-            _ => results = "${results}if key == $j { return ${r.term} }\n"
+            _ => results = "${results}if key == $j { return ${definition_value(r.term, image.ops, mut proofs)?} }\n"
         }
     }
     """
@@ -160,7 +160,7 @@ priv fn definition_answer(mut s: LiveSession, mut image: LiveImage, replies: Vec
     }
     let candidate = image.clone()
     let name = live_function(mut candidate, src)?
-    let term = definition_value(src, image.ops)?
+
     if request.action is .Inspect {
         let arena = arena_snapshot(mut s, candidate, name, mut stats)?
         return LiveReply { request: request.clone(), arena }
@@ -187,5 +187,5 @@ priv fn definition_answer(mut s: LiveSession, mut image: LiveImage, replies: Vec
     } else {
         let _ = live_prepare(mut s, candidate, mut stats)?
     }
-    LiveReply { request: request.clone(), term }
+    LiveReply { request: request.clone(), term: src }
 }

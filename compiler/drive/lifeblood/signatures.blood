@@ -20,6 +20,15 @@ enum Types { End, More(Type, Types) }
 fn Types.contains(ts: Types, t: Type) -> bool {
     match ts { .End => false, .More(head, tail) => head.same(t) || tail.contains(t) }
 }
+fn Types.same(ts: Types, other: Types) -> bool {
+    match ts {
+        .End => other is .End
+        .More(head, tail) => {
+            let .More(t, rest) = other else { return false }
+            head.same(t) && tail.same(rest)
+        }
+    }
+}
 fn Types.named(ts: Types, name: str) -> bool {
     match ts { .End => false, .More(head, tail) => head.name == name || tail.named(name) }
 }
@@ -27,6 +36,11 @@ struct Effects { services: Types, errors: Types, forwarded: bool }
 fn Effects.is_pure(e: Effects) -> bool { e.services is .End && e.errors is .End && !e.forwarded }
 struct Signature { params: Parameters, arity: u64, result: Type, shape: Type, effects: Effects, generic_count: u64 }
 fn Signature.param(s: Signature, i: u64) -> Parameter { s.params.at(i) }
+fn Signature.same_contract(s: Signature, other: Signature) -> bool {
+    s.generic_count == 0 && other.generic_count == 0 && s.shape.same(other.shape) &&
+    s.effects.forwarded == other.effects.forwarded && s.effects.services.same(other.effects.services) &&
+    s.effects.errors.same(other.effects.errors)
+}
 fn Signature.matches(s: Signature, shape: Type) -> bool {
     s.generic_count == 0 && s.effects.is_pure() && s.shape.same(shape)
 }
@@ -68,11 +82,10 @@ priv fn uses_descriptors(src: str, image: LiveImage) -> bool {
     false
 }
 
-priv fn type_value(ty: str) -> str fails { blood.eval.Gap } {
+priv fn type_value(ty: str, mut proofs: TypeProofs, scope: str = "", service: bool = false) -> str fails { blood.eval.Gap } {
     let cur = blood.ParseCursor { tokens: blood.parse_lex(ty) ?? fail live_error("invalid type"), pos: 0 }
     let tree = blood.new_surface()
     let id = blood.parse_type(mut cur, mut tree) ?? fail live_error("expected type")
-    let spelling = ty.clone()
     let kind = match tree.types[id.index()].kind {
         .Unit => "Unit"
         .Path { .. } => "Named"
@@ -80,36 +93,36 @@ priv fn type_value(ty: str) -> str fails { blood.eval.Gap } {
         .Array { .. } => "Array"
         .Slice { .. } => "Slice"
         .Buf { .. } => "Buffer"
-        .Fn { ret, .. } => {
-            if ret is .None { spelling = "$ty -> ()" }
-            "Function"
-        }
+        .Fn { .. } => "Function"
         .Closure { .. } => "Closure"
         .Simd { .. } => "Vector"
         .View { .. } => "Borrow"
         .Any { .. } => "Dynamic"
         .Splice { .. } => "Splice"
     }
-    let key = std.text.join(live_shape(spelling)?, " ")
+    let key = if scope != "" { "open:$scope:$ty" } else if service {
+        proof_key(mut proofs, "() needs { $ty }")?
+    } else { proof_key(mut proofs, "(x: $ty)")? }
     "Type { name: ${blood.print.quoted_item(ty)}, key: ${blood.print.quoted_item(key)}, kind: .$kind }"
 }
 
-priv fn signature_row(src: str, tree: blood.Surface, ids: Vec<blood.SurfaceTyId>) -> str fails { blood.eval.Gap } {
+priv fn signature_row(src: str, tree: blood.Surface, ids: Vec<blood.SurfaceTyId>, mut proofs: TypeProofs, service: bool = false) -> str fails { blood.eval.Gap } {
     let row = ".End"
     for i in 0..ids.len() {
         let ty = live_slice(src, tree.types[ids[ids.len()-1-i].index()].span)
-        row = ".More(${type_value(ty)?}, $row)"
+        row = ".More(${type_value(ty, mut proofs, "", service)?}, $row)"
     }
     move row
 }
 
-priv fn signature_value(src: str, tree: blood.Surface, result: str) -> str fails { blood.eval.Gap } {
+priv fn signature_value(src: str, tree: blood.Surface, result: str, mut proofs: TypeProofs) -> str fails { blood.eval.Gap } {
     let .Fn { generics, params, needs_row, fails_row, .. } = tree.items[0].kind else { fail live_error("expected function") }
-    let services = if needs_row is .Some(ids) { signature_row(src, tree, ids)? } else { ".End" }
+    let scope = if generics.len() == 0 { "" } else { tree.items[0].name.clone() }
+    let services = if needs_row is .Some(ids) { signature_row(src, tree, ids, mut proofs, true)? } else { ".End" }
     let errors = match fails_row {
         .None => ".End"
-        .Declared { errors } => signature_row(src, tree, errors)?
-        .Forwarded { errors } => signature_row(src, tree, errors)?
+        .Declared { errors } => signature_row(src, tree, errors, mut proofs)?
+        .Forwarded { errors } => signature_row(src, tree, errors, mut proofs)?
     }
     let forwarded = fails_row is .Forwarded { .. }
     let ps = ".End"
@@ -121,15 +134,15 @@ priv fn signature_value(src: str, tree: blood.Surface, result: str) -> str fails
         let prefix = if p.binder is .Mut { "mut " } else if p.binder is .Move { "move " } else { "" }
         args.push("$prefix$ty")
         let defaulted = p.default is .Some(_)
-        ps = ".More(Parameter { name: ${blood.print.quoted_item(p.name)}, ty: ${type_value(ty)?}, mode: .$mode, has_default: $defaulted }, $ps)"
+        ps = ".More(Parameter { name: ${blood.print.quoted_item(p.name)}, ty: ${type_value(ty, mut proofs, scope)?}, mode: .$mode, has_default: $defaulted }, $ps)"
     }
     let inputs = [args[args.len()-1-i].clone() for i in 0..args.len()]
-    let shape = type_value("fn(${std.text.join(inputs, ", ")}) -> $result")?
-    "Signature { params: $ps, arity: ${params.len()}, result: ${type_value(result)?}, shape: $shape, effects: Effects { services: $services, errors: $errors, forwarded: $forwarded }, generic_count: ${generics.len()} }"
+    let shape = type_value("fn(${std.text.join(inputs, ", ")}) -> $result", mut proofs, scope)?
+    "Signature { params: $ps, arity: ${params.len()}, result: ${type_value(result, mut proofs, scope)?}, shape: $shape, effects: Effects { services: $services, errors: $errors, forwarded: $forwarded }, generic_count: ${generics.len()} }"
 }
 
-/// A zero-length witness checks the requested type in the caller's scope.
-priv fn type_literals(src: str) -> str fails { blood.eval.Gap } {
+/// Service names resolve in a needs row. Ordinary types resolve in a parameter.
+priv fn type_literals(src: str, mut proofs: TypeProofs) -> str fails { blood.eval.Gap } {
     let cur = blood.ParseCursor { tokens: blood.parse_lex(src) ?? fail live_error("invalid type literal"), pos: 0 }
     let out = ""
     let start = 0u64
@@ -137,14 +150,14 @@ priv fn type_literals(src: str) -> str fails { blood.eval.Gap } {
         let word = blood.peek_token(cur).text
         let lo = blood.peek_lo(cur).to_u64()
         blood.skip_token(mut cur)
-        if word != "type_of" || blood.peek_token(cur).text != "<" { continue }
+        if (word != "type_of" && word != "service_of") || blood.peek_token(cur).text != "<" { continue }
         blood.skip_token(mut cur)
         let ty = live_type(mut cur, src)?
         for expected in [">", "(", ")"] {
-            if blood.peek_token(cur).text != expected { fail live_error("expected type_of<T>()") }
+            if blood.peek_token(cur).text != expected { fail live_error("expected $word<T>()") }
             blood.skip_token(mut cur)
         }
-        out = "$out${src[start..lo]}{ let lbWitness: [$ty; 0] = []; ${type_value(ty)?} }"
+        out = "$out${src[start..lo]}(${type_value(ty, mut proofs, "", word == "service_of")?})"
         start = cur.last_hi.to_u64()
         if out.len > LIVE_LIMIT { fail live_error("type literals exceed session limit") }
     }

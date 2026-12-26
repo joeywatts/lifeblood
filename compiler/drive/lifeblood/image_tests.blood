@@ -174,10 +174,11 @@ test "lookup cache keys include type and lookup mode" {
 
 test "type literals parse complete Blood types and leave strings alone" {
     let input = "\"type_of<Missing>()\""
-    assert type_literals(input)? == input
-    assert type_literals("type_of<fn(mut Movie, [u64; 2]) -> bool>()")?.contains("kind: .Function")
-    assert (try type_literals("type_of<u64>(1)")).ok() is .None
-    assert (try type_literals("type_of<u64()")).ok() is .None
+    let proofs = TypeProofs {}
+    assert type_literals(input, mut proofs)? == input
+    assert type_literals("type_of<fn(mut Movie, [u64; 2]) -> bool>()", mut proofs)?.contains("kind: .Function")
+    assert (try type_literals("type_of<u64>(1)", mut proofs)).ok() is .None
+    assert (try type_literals("type_of<u64()", mut proofs)).ok() is .None
 }
 
 test "reflected effect rows survive persistence and participate in replacement" {
@@ -188,6 +189,31 @@ test "reflected effect rows survive persistence and participate in replacement" 
     let image = live_decode(src)?
     assert live_encode(image) == src
     assert (try reference_target(image, "adjust", "fn(u64) -> u64", "Test")).ok() is .None
-    let value = definition_value(f, [])?
+    let proofs = TypeProofs {}
+    let value = definition_value(f, [], mut proofs)?
     assert value.contains("services: .More(") && value.contains("errors: .More(")
+}
+
+test "witness reuse never merges distinct requests by spelling heuristics" {
+    let proofs = TypeProofs {}
+    let _ = type_literals("type_of<Movie>().same(type_of<Movie>())", mut proofs)?
+    assert proofs.current.len() == 1
+    let _ = type_literals("type_of<live.Movie>()", mut proofs)?
+    let _ = type_literals("service_of<Bonus>()", mut proofs)?
+    assert proofs.current.len() == 3
+    assert proof_source(proofs)?.contains("needs { Bonus }")
+}
+
+test "effect invocation lowers both forms without treating text as a target" {
+    let image = LiveImage {}
+    let _ = live_function(mut image, "fn score(mut x: u64) -> u64 needs { Bonus } fails { Bad } { x }")?
+    let proofs = TypeProofs {}
+    let text = invocation_lower("d.invoke<score>(mut n) + invoke<score>(name, mut n)", image, mut proofs)?
+    assert text.contains("fn Definition.lbInvokeAsscore")
+    assert text.contains("fn lbInvokeAsscore(name: str, mut arg0: u64)")
+    assert text.contains("return score(mut arg0)?")
+    assert text.contains("needs { Bonus } fails { Bad }")
+    assert (try invocation_lower("invoke<missing>(name)", image, mut proofs)).ok() is .None
+    let literal = "\"invoke<missing>(name)\""
+    assert invocation_lower(literal, image, mut proofs)?.trim() == literal
 }

@@ -25,7 +25,7 @@ priv fn live_link(prog: blood.query.ClosedBundle) -> compiler.BirModule fails { 
     }
 }
 
-priv fn live_compile(mut state: blood.query.ResidentState, dir: str, text: str, mut metrics: LiveMetrics, mut arena: LiveArena) -> compiler.BirModule needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.store_v2.DiskFault, std.sys.IoError, blood.query.QueryFault } {
+priv fn live_compile(mut state: blood.query.ResidentState, dir: str, text: str, mut metrics: LiveMetrics, mut arena: LiveArena, mut proofs: TypeProofs) -> compiler.BirModule needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.store_v2.DiskFault, std.sys.IoError, blood.query.QueryFault } {
     let path = "$dir/store"
     let owner = match state.take_session(path) {
         .Some(o) => move o
@@ -53,7 +53,9 @@ priv fn live_compile(mut state: blood.query.ResidentState, dir: str, text: str, 
     let _ = blood.query.ingest_k2(mut owner, move edits)?
     let id: Option<blood_core.DefId> = .None
     let focus: Option<blood_core.DefId> = .None
+    let witnesses: Vec<blood_core.DefId> = []
     for row in owner.admit_catalog()? {
+        if blood.ingest.vis_label(row.name.label).starts_with("lbTypeProof") { witnesses.push(row.id) }
         if arena.target != "" && blood.ingest.vis_label(row.name.label) == arena.target { focus = .Some(row.id) }
         if blood.ingest.vis_label(row.name.label) == "cell" { id = .Some(row.id) }
     }
@@ -84,7 +86,13 @@ priv fn live_compile(mut state: blood.query.ResidentState, dir: str, text: str, 
         blood.query.QuerySession.into_resident(move cs, mut state)
         fail blood.eval.Gap { what: reason }
     }
-    if focus is .Some(f) {
+    try { proof_check(mut cs, witnesses, mut proofs)? } catch {
+        err => {
+            blood.query.QuerySession.into_resident(move cs, mut state)
+            fail err
+        }
+    }
+    if !proofs.changed && focus is .Some(f) {
         let issue = try { arena_capture(mut cs, sites, f, mut arena)?; "" } catch {
             blood.eval.Gap { what } => what.clone()
             _ => "cannot read checked arena"

@@ -1,0 +1,97 @@
+/// A named declaration supplies the static contract. The runtime target
+/// stays data. Every dispatch arm is a normal checked Blood call.
+namespace blood.drive
+
+priv struct CallContract {
+    priv name: str
+    priv source: str
+    priv key: str
+    priv params: str
+    priv args: str
+    priv result: str
+    priv rows: str
+    priv propagate: str
+}
+
+priv fn row_text(src: str, tree: blood.Surface, ids: Vec<blood.SurfaceTyId>) -> str {
+    let names = [live_slice(src, tree.types[id.index()].span) for id in ids]
+    std.text.join(names, ", ")
+}
+
+priv fn call_contract(item: std.text.Pair, ops: Vec<str>, mut proofs: TypeProofs) -> Option<CallContract> fails { blood.eval.Gap } {
+    let src = live_lower(item.after, ops)?
+    let tree = blood.parse(src) ?? fail live_error("invalid invocation target")
+    let .Fn { generics, params, ret, needs_row, fails_row, .. } = tree.items[0].kind else { return .None }
+    if generics.len() != 0 || fails_row is .Forwarded { .. } { return .None }
+    let result = if ret is .Some(id) { live_slice(src, tree.types[id.index()].span) } else { "()" }
+    let rows = ""
+    if needs_row is .Some(ids) { rows = " needs { ${row_text(src, tree, ids)} }" }
+    let propagate = ""
+    if fails_row is .Declared { errors } {
+        rows = "$rows fails { ${row_text(src, tree, errors)} }"
+        propagate = "?"
+    }
+    let inputs = ""
+    let arguments: Vec<str> = []
+    for i in 0..params.len() {
+        let p = params[i]
+        let mode = if p.binder is .Mut { "mut " } else if p.binder is .Move { "move " } else { "" }
+        let arg = "${mode}arg$i"
+        let ty = live_slice(src, tree.types[p.ty.index()].span)
+        inputs = "$inputs, $arg: $ty"
+        arguments.push(arg)
+    }
+    // Use a fixed parameter name and no defaults in the comparison.
+    let key = proof_key(mut proofs, "(lbResultType: $result$inputs)$rows")?
+    .Some(CallContract { name: item.before.clone(), source: item.after.clone(), key,
+        params: inputs, args: std.text.join(arguments, ", "), result, rows, propagate })
+}
+
+priv fn call_dispatch(contracts: Vec<CallContract>, anchor: str, method: bool) -> str fails { blood.eval.Gap } {
+    for c in contracts {
+        if c.name != anchor { continue }
+        let head = if method { "Definition.lbInvokeAs$anchor(d: Definition" } else { "lbInvokeAs$anchor(name: str" }
+        let out = "fn $head${c.params}) -> ${c.result}${c.rows} {\n"
+        for target in contracts {
+            // The first check can have missing keys. Its module never runs.
+            if target.name != anchor && (c.key == "" || target.key != c.key) { continue }
+            let condition = if method { "d.source == ${blood.print.quoted_item(target.source)}" } else { "name == ${blood.print.quoted_item(target.name)}" }
+            out = "${out}if $condition { return ${target.name}(${c.args})${c.propagate} }\n"
+            if out.len > LIVE_LIMIT { fail live_error("invocation table exceeds session limit") }
+        }
+        return "${out}let empty: [${c.result}; 0] = []; empty[0].clone() }\n"
+    }
+    fail live_error("invoke expects a concrete function with explicit effect rows")
+}
+
+priv fn invocation_lower(src: str, image: LiveImage, mut proofs: TypeProofs) -> str fails { blood.eval.Gap } {
+    if !src.contains("invoke") { return src.clone() }
+    let tokens = blood.parse_lex(src) ?? fail live_error("invalid invocation")
+    let out = ""
+    let helpers = ""
+    let start = 0u64
+    let seen = Set.new<str>()
+    let contracts: Vec<CallContract> = []
+    for i in 0..tokens.len() {
+        if tokens[i].text != "invoke" || i+1 >= tokens.len() || tokens[i+1].text != "<" { continue }
+        if i+4 >= tokens.len() || tokens[i+3].text != ">" || tokens[i+4].text != "(" {
+            fail live_error("expected invoke<prototype>(name, arguments)")
+        }
+        let anchor = tokens[i+2].text
+        let method = i > 0 && tokens[i-1].text == "."
+        if seen.insert("$method:$anchor") {
+            if contracts.len() == 0 {
+                for item in image.functions {
+                    if !item.after.starts_with("fn ") || item.before == "lbArenaProbe" { continue }
+                    if call_contract(item, image.ops, mut proofs)? is .Some(c) { contracts.push(c.clone()) }
+                }
+            }
+            helpers = "$helpers${call_dispatch(contracts, anchor, method)?}"
+            if helpers.len > LIVE_LIMIT { fail live_error("too many invocation contracts") }
+        }
+        let lo = tokens[i].span.lo.to_u64()
+        out = "$out${src[start..lo]}lbInvokeAs$anchor"
+        start = tokens[i+3].span.hi.to_u64()
+    }
+    "$out${src[start..src.len]}\n$helpers"
+}

@@ -1,0 +1,57 @@
+/// Each witness has the same empty body and one type-bearing header.
+/// Compare compiler canonical forms with nominal targets restored. The
+/// previous answer is speculative until checked against this very session.
+namespace blood.drive
+
+priv struct TypeProofs {
+    priv previous: Vec<std.text.Pair> = []
+    priv current: Vec<std.text.Pair> = []
+    priv changed: bool = false
+}
+
+priv fn proof_key(mut proofs: TypeProofs, header: str) -> str fails { blood.eval.Gap } {
+    for p in proofs.current { if p.before == header { return p.after.clone() } }
+    if proofs.current.len() >= 512 { fail live_error("type witness limit") }
+    let key = ""
+    for p in proofs.previous { if p.before == header { key = p.after.clone(); break } }
+    proofs.current.push(std.text.Pair { before: header.clone(), after: key.clone() })
+    move key
+}
+
+priv fn proof_source(proofs: TypeProofs) -> str fails { blood.eval.Gap } {
+    let text = ""
+    for i in 0..proofs.current.len() {
+        text = "${text}fn lbTypeProof$i${proofs.current[i].before} {}\n"
+        if text.len > LIVE_LIMIT { fail live_error("oversized type witnesses") }
+    }
+    move text
+}
+
+priv fn proof_digest(input: blood.query.MemberInput) -> str {
+    let h = std.hash.Blake3.derive_key("lifeblood.resolved.v1")
+    h.update(blood.Hash.hex(input.form.stem))
+    for target in input.targets {
+        match target {
+            .Follow { lineage } => h.update("/L${lineage.hi}:${lineage.lo}")
+            .Pinned { def } => h.update("/P${blood.Hash.hex(def)}")
+        }
+    }
+    blood.Hash.hex(blood.hash_from_bytes(h.finish()))
+}
+
+priv fn proof_check(mut cs: blood.query.QuerySession, ids: Vec<blood_core.DefId>, mut proofs: TypeProofs)
+    needs { std.sys.Fs } fails { blood.query.QueryFault, blood.eval.Gap } {
+    if ids.len() != proofs.current.len() { fail live_error("missing type witness") }
+    for id in ids {
+        let input = cs.member_at(id)? ?? fail live_error("unknown type witness")
+        let label = blood.ingest.vis_label(input.name.label)
+        let suffix = std.text.strip_prefix(label, "lbTypeProof") ?? fail live_error("bad type witness")
+        let i = std.num.parse_u64(suffix) ?? fail live_error("invalid type witness")
+        if i >= proofs.current.len() { fail live_error("unexpected type witness") }
+        let key = proof_digest(input)
+        if proofs.current[i].after != key {
+            proofs.changed = true
+            proofs.current[i].after = move key
+        }
+    }
+}

@@ -31,6 +31,7 @@ priv struct LiveSession {
     priv dir: str
     priv last: Vec<blood.eval.LiveProgram> = []
     priv arena: LiveArena = LiveArena {}
+    priv proofs: Vec<std.text.Pair> = []
     priv verbose: bool = false
 }
 
@@ -73,8 +74,9 @@ priv fn live_lower(line: str, ops: Vec<str>) -> str fails { blood.eval.Gap } {
     live_sugar(src) ?? fail live_error("invalid typed form")
 }
 
-priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetrics, replies: Vec<LiveReply> = []) -> blood.eval.LiveProgram
+priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetrics, replies: Vec<LiveReply> = [], retry: bool = false) -> blood.eval.LiveProgram
     needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
+    let proofs = TypeProofs { previous: s.proofs.clone() }
     let text = "namespace live\n"
     for item in image.functions {
         let fn_src = live_lower(item.after, image.ops)?
@@ -103,14 +105,15 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
         text = "$text($body\n)\n}\n"
     }
     let refs: Vec<LiveSignatureRef> = []
+    text = invocation_lower(text, image, mut proofs)?
     text = reference_lower(text, mut refs)?
     if refs.len() != 0 { text = "$text\n${reference_methods(image, refs, replies)?}\n" }
     let definitions = live_uses_definitions(text)
-    if text.contains("type_of") { text = type_literals(text)? }
+    if text.contains("type_of") || text.contains("service_of") { text = type_literals(text, mut proofs)? }
     if definitions || uses_descriptors(text, image) { text = "$text\n$LIVE_TYPES\n" }
     let reflective = refs.len() != 0 || definitions || (image.families.len() != 0 && live_uses_methods(text))
     if reflective { text = "$text\n${live_methods(image, replies)?}\n" }
-    if definitions { text = "$text\n${definition_methods(image, replies)?}\n" }
+    if definitions { text = "$text\n${definition_methods(image, replies, mut proofs)?}\n" }
     if text.contains("Arena") || text.contains("NodeKind") || text.contains("-> Edit") {
         text = "$text\n$LIVE_ARENA_GUEST\n"
     }
@@ -122,10 +125,17 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
         // An invalid caller-constructed index traps inside the VM.
         text = "${text}let empty: [u64; 0] = []; empty[op] }\n"
     }
+    text = "$text\n${proof_source(proofs)?}"
     if text.len > LIVE_LIMIT { fail live_error("session too large") }
-    let m = try { live_compile(mut s.state, s.dir, text, mut stats, mut s.arena)? } catch {
+    let m = try { live_compile(mut s.state, s.dir, text, mut stats, mut s.arena, mut proofs)? } catch {
         blood.eval.Gap { what } => fail live_error(what)
         _ => fail live_error("compiler store or link failure")
+    }
+    let changed = proofs.changed
+    s.proofs = move proofs.current
+    if changed {
+        if retry { fail live_error("unstable resolved types") }
+        return live_prepare(mut s, image, mut stats, replies, true)?
     }
     let p = blood.eval.live_program(move m)
     if reflective && image.scratch == "" {

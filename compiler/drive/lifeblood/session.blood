@@ -106,9 +106,8 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
     text = reference_lower(text, mut refs)?
     if refs.len() != 0 { text = "$text\n${reference_methods(image, refs, replies)?}\n" }
     let definitions = live_uses_definitions(text)
-    let literals = text.contains("type_of")
-    if literals { text = type_literals(text)? }
-    if literals || definitions { text = "$text\n$LIVE_TYPES\n" }
+    if text.contains("type_of") { text = type_literals(text)? }
+    if definitions || uses_descriptors(text, image) { text = "$text\n$LIVE_TYPES\n" }
     let reflective = refs.len() != 0 || definitions || (image.families.len() != 0 && live_uses_methods(text))
     if reflective { text = "$text\n${live_methods(image, replies)?}\n" }
     if definitions { text = "$text\n${definition_methods(image, replies)?}\n" }

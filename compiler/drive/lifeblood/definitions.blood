@@ -37,10 +37,10 @@ fn Definition.call(d: Definition, x: u64) -> u64 { lbInvoke(lbReflect(d.source, 
 """
 
 priv fn live_uses_definitions(text: str) -> bool {
-    if !text.contains("efinition") { return false }
+    if !text.contains("efinition") && !text.contains("Selection") { return false }
     let ts = blood.parse_lex(text) ?? return false
     for t in ts {
-        if t.text == "definition" || t.text == "definitions" || t.text == "new_definition" ||
+        if t.text == "Selection" || t.text == "definition" || t.text == "definitions" || t.text == "new_definition" ||
            t.text == "Definition" || t.text == "Definitions" { return true }
     }
     false
@@ -84,7 +84,7 @@ priv fn definition_methods(image: LiveImage, replies: Vec<LiveReply>) -> str fai
     }
     """
 $LIVE_DEFINITIONS
-$LIVE_SIGNATURES
+$LIVE_SELECTION
 $lookups
 fn definitions() -> Definitions { Definitions { count: $count } }
 fn Definitions.at(ds: Definitions, i: u64) -> Definition {

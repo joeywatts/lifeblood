@@ -6,9 +6,7 @@ priv const LIVE_TYPES: str = """
 enum TypeKind { Named, Unit, Tuple, Array, Slice, Buffer, Function, Closure, Vector, Borrow, Dynamic, Splice }
 struct Type { name: str, key: str, kind: TypeKind }
 fn Type.same(t: Type, other: Type) -> bool { t.key == other.key }
-"""
 
-priv const LIVE_SIGNATURES: str = """
 enum Mode { Read, Mut, Move }
 struct Parameter { name: str, ty: Type, mode: Mode, has_default: bool }
 enum Parameters { End, More(Parameter, Parameters) }
@@ -36,12 +34,16 @@ fn Signature.can_feed(s: Signature, next: Signature) -> bool {
     s.generic_count == 0 && next.generic_count == 0 && s.effects.is_pure() && next.effects.is_pure() &&
     next.arity == 1 && !(next.param(0).mode is .Mut) && s.result.same(next.param(0).ty)
 }
+"""
+priv const LIVE_SELECTION: str = """
 enum Selection { Missing, Found(Definition), Ambiguous }
-fn Definitions.select(ds: Definitions, shape: Type) -> Selection {
+fn lbPure(e: Effects) -> bool { e.is_pure() }
+fn Definitions.select(ds: Definitions, shape: Type) -> Selection { ds.select_where(shape, lbPure) }
+fn Definitions.select_where(ds: Definitions, shape: Type, allow: fn(Effects) -> bool) -> Selection {
     let found: Selection = .Missing
     for i in 0..ds.count {
         let d = ds.at(i)
-        if d.signature.matches(shape) {
+        if d.signature.generic_count == 0 && d.signature.shape.same(shape) && allow(d.signature.effects) {
             if found is .Found(_) { return .Ambiguous }
             found = .Found(move d)
         }
@@ -49,6 +51,22 @@ fn Definitions.select(ds: Definitions, shape: Type) -> Selection {
     move found
 }
 """
+
+/// A helper may accept a descriptor before any literal or catalog query
+/// exists. Preserve pre-existing user types in images without reflection.
+priv fn uses_descriptors(src: str, image: LiveImage) -> bool {
+    if !src.contains("Type") && !src.contains("Signature") && !src.contains("Effects") &&
+       !src.contains("Mode") && !src.contains("Parameter") { return false }
+    let ts = blood.parse_lex(src) ?? return false
+    for t in ts {
+        if t.text != "Type" && t.text != "TypeKind" && t.text != "Signature" && t.text != "Effects" &&
+           t.text != "Mode" && t.text != "Parameter" && t.text != "Parameters" && t.text != "Types" { continue }
+        let custom = false
+        for item in image.functions { if item.before == t.text { custom = true; break } }
+        if !custom { return true }
+    }
+    false
+}
 
 priv fn type_value(ty: str) -> str fails { blood.eval.Gap } {
     let cur = blood.ParseCursor { tokens: blood.parse_lex(ty) ?? fail live_error("invalid type"), pos: 0 }

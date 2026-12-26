@@ -137,3 +137,37 @@ test "definition actions distinguish inspection and installation of the same sou
     write.action = .Install
     assert q != write
 }
+
+test "typed reference lowering uses complete Blood types and leaves literals alone" {
+    let refs: Vec<LiveSignatureRef> = []
+    let text = "let make: fn(fn(u64) -> bool, mut u64) -> (bool, u64) = lookup(name)"
+    let result = reference_lower(text, mut refs)?
+    assert result.contains("lbRequire")
+    assert refs.len() == 1 && refs[0].ty == "fn(fn(u64) -> bool, mut u64) -> (bool, u64)"
+    let literal = "\"lookup<fn(u64) -> u64>(name)\""
+    assert reference_lower(literal, mut refs)? == literal
+    assert (try reference_lower("lookup<u64>(name)", mut refs)).ok() is .None
+    assert refs.len() == 1
+}
+
+test "stored function references require a symbolic name and canonical signature" {
+    let binding = reference_binding("let selected = lookup<fn() -> bool>(\"ready\")")? ?? fail live_error("missing binding")
+    assert binding.before == "selected" && binding.after == "fn() -> bool = ready"
+    let spec = reference_spec(binding.after)?
+    assert spec.before == "fn() -> bool" && spec.after == "ready"
+    for bad in ["fn() = ", "fn() = g()", "bool = g", "fn() = f; 42", "fn() = f = g"] {
+        assert (try reference_spec(bad)).ok() is .None
+    }
+    let source = "$LIVE_HEADER\nfn ready() -> bool { true }\nref selected fn() -> bool = ready\nexpr 42\nend\n"
+    assert live_encode(live_decode(source)?) == source
+}
+
+test "lookup cache keys include type and lookup mode" {
+    let a = blood.eval.LiveRequest { action: .Lookup, signature: "fn(u64) -> bool", family: 0, term: "testFn", rewrite: false, changes: [] }
+    let b = a.clone()
+    b.signature = "fn(u64) -> u64"
+    assert a != b
+    b = a.clone()
+    b.action = .TryLookup
+    assert a != b
+}

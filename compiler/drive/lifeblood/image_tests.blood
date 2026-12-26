@@ -217,3 +217,31 @@ test "effect invocation lowers both forms without treating text as a target" {
     let literal = "\"invoke<missing>(name)\""
     assert invocation_lower(literal, image, mut proofs)?.trim() == literal
 }
+
+test "handle declarations and symbolic values survive canonical image encoding" {
+    let src = "$LIVE_HEADER\nhandle Render(x: u64) -> u64 needs { Bonus } fails { Bad }\nheld saved Render draw\nend\n"
+    assert live_encode(live_decode(src)?) == src
+    for line in ["handle Bad<T>(x: T)", "handle Bad(x: u64 = 1)", "handle Bad() {}", "handle Bad("] {
+        assert (try handle_header(line)).ok() is .None
+    }
+    for held in ["Render f()", "Unknown draw", "Render draw extra"] {
+        assert (try live_decode("$LIVE_HEADER\nhandle Render()\nheld saved $held\nend\n")).ok() is .None
+    }
+}
+
+test "no speculative dispatch before the handle contract is checked" {
+    let image = LiveImage {}
+    let _ = live_function(mut image, "handle Render(x: u64) -> u64 needs { Bonus }")?
+    let _ = live_function(mut image, "fn draw(n: u64) -> u64 needs { Bonus } { n + Bonus.add() }")?
+    let proofs = TypeProofs {}
+    let first = handle_methods(image, mut proofs)?
+    assert first.contains("fn Render.discover() -> Resolution<Render> { .Missing }")
+    assert !first.contains("draw(arg0)")
+    assert proofs.current.len() == 1
+    proofs.current[0].after = "checked"
+    let warm = TypeProofs { previous: proofs.current.clone() }
+    assert handle_methods(image, mut warm)?.contains(".Returned(draw(arg0))")
+    assert held_binding(image, "let .Found(h) = Render.discover()", proofs.current)?.after == "held Render draw"
+    assert held_binding(image, "let .Found(h) = Render.resolve(\"draw\")", proofs.current)?.after == "held Render draw"
+    assert (try held_binding(image, "let .Found(h) = Render.resolve(name)", proofs.current)).ok() is .None
+}

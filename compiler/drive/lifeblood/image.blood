@@ -21,8 +21,9 @@ priv fn live_encode(image: LiveImage, header: str = LIVE_HEADER) -> str {
     }
     for f in image.functions { out = "$out${f.after}\n" }
     for v in image.values {
-        let tag = if v.after.starts_with("fn") { "ref" } else if v.after.starts_with("LbTree") { "term" } else if v.after.starts_with("quote ") { "code" } else if v.after == "true" || v.after == "false" { "bool" } else { "val" }
-        out = "$out$tag ${v.before} ${v.after}\n"
+        let tag = if v.after.starts_with("held ") { "held" } else if v.after.starts_with("fn") { "ref" } else if v.after.starts_with("LbTree") { "term" } else if v.after.starts_with("quote ") { "code" } else if v.after == "true" || v.after == "false" { "bool" } else { "val" }
+        let value = if tag == "held" { v.after[5..v.after.len].clone() } else { v.after.clone() }
+        out = "$out$tag ${v.before} $value\n"
     }
     if image.body != "" {
         let tag = if image.boolean { if image.code { "pred" } else { "flag" } } else if image.code { "tree" } else { "expr" }
@@ -62,6 +63,10 @@ priv fn live_decode(source: str) -> LiveImage fails { blood.eval.Gap } {
             let body = "{${pair.after}"
             live_expression(body)?
             image.families[family].forms.push(LiveForm { body, args: children })
+        } else if current && row.starts_with("held ") {
+            let pair = std.text.split_once(row[5..row.len], " ") ?? fail live_error("invalid held reference")
+            let _ = held_spec(image, pair.after)?
+            live_put(mut image.values, pair.before, "held ${pair.after}")?
         } else if current && row.starts_with("ref ") {
             let pair = std.text.split_once(row[4..row.len], " ") ?? fail live_error("invalid stored reference")
             let _ = reference_spec(pair.after)?

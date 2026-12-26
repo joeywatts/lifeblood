@@ -80,3 +80,53 @@ priv fn handle_methods(image: LiveImage, mut proofs: TypeProofs) -> str fails { 
     }
     move out
 }
+
+/// Save a symbolic value only. Loading it never invokes the resolver or
+/// target. A later call still checks the current dispatch table.
+priv fn held_spec(image: LiveImage, spec: str) -> std.text.Pair fails { blood.eval.Gap } {
+    let pair = std.text.split_once(spec, " ") ?? fail live_error("invalid held reference")
+    if !blood.derive_out_ident_ok(pair.after) { fail live_error("invalid held name") }
+    for item in image.functions {
+        if item.before == pair.before && item.after.starts_with("handle ") { return pair.clone() }
+    }
+    fail live_error("unknown handle type")
+}
+
+/// The prompt can unpack a successful literal lookup or unique discovery.
+/// Use the same checked keys as guest dispatch. A miss leaves the image intact.
+priv fn held_binding(image: LiveImage, line: str, checked: Vec<std.text.Pair>) -> std.text.Pair fails { blood.eval.Gap } {
+    let t = live_shape(line)?
+    if (t.len() != 13 && t.len() != 14) || t[0] != "let" || t[1] != "." || t[2] != "Found" ||
+        t[3] != "(" || t[5] != ")" || t[6] != "=" || t[8] != "." || t[10] != "(" || t[t.len()-2] != ")" {
+        fail live_error("expected let .Found(h) = Handle.resolve(name) or Handle.discover()")
+    }
+    let name = ""
+    if t[9] == "resolve" && t.len() == 14 {
+        let lit = t[11]
+        if lit.len < 3 || !lit.starts_with("\"") || !lit.ends_with("\"") { fail live_error("expected literal target") }
+        name = lit[1..lit.len-1].clone()
+        if !blood.derive_out_ident_ok(name) { fail live_error("invalid target") }
+    } else if t[9] != "discover" || t.len() != 13 { fail live_error("expected literal lookup or discovery") }
+    let proofs = TypeProofs { previous: checked.clone() }
+    for item in image.functions {
+        if !item.after.starts_with("handle ") || item.before != t[7] { continue }
+        let spec = std.text.Pair { before: item.before.clone(), after: handle_header(item.after)? }
+        let c = call_contract(spec, image.ops, mut proofs)? ?? fail live_error("invalid handle contract")
+        if c.key == "" { fail live_error("unresolved handle") }
+        let selected = ""
+        for target in call_candidates(image, mut proofs)? {
+            if name != "" && target.name != name { continue }
+            if target.key != c.key { continue }
+            if selected != "" { fail live_error("Ambiguous") }
+            selected = target.name.clone()
+        }
+        if selected == "" {
+            for f in image.functions {
+                if f.before == name && f.after.starts_with("fn ") { fail live_error("Mismatch") }
+            }
+            fail live_error("Missing")
+        }
+        return std.text.Pair { before: t[4].clone(), after: "held ${item.before} $selected" }
+    }
+    fail live_error("unknown handle type")
+}

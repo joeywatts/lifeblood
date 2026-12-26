@@ -98,6 +98,7 @@ priv fn run_stage(binary: str, dir: str, script: str, stage: u64, path: str, ben
             reference_checks(mut c, "$path.references", stage)?
             signature_checks(mut c, "$path.discovery", stage)?
             effect_checks(mut c, "$path.effects", stage)?
+            handle_checks(mut c, "$path.handles", stage)?
         }
     } catch {
         err => { c.abort(); fail err }
@@ -224,4 +225,49 @@ priv fn effect_checks(mut c: std.sys.IoChild, path: str, stage: u64)
     expect(mut c, "struct Different { code: u64 }", "defined Different")?
     expect(mut c, "fn another(m: Movie) -> u64 needs { Bonus } fails { Different } { m.minutes + Bonus.add() }", "defined another")?
     expect(mut c, "local(\"another\", 40)", "trap")?
+}
+
+priv fn handle_checks(mut c: std.sys.IoChild, path: str, stage: u64)
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if stage == 0 { std.sys.Fs.write_atomic(path, std.sys.Fs.read_text("docs/lifeblood/handles.image")?)? }
+    expect(mut c, ":open $path", "opened")?
+    expect(mut c, ":run", "=> 42")?
+    if stage != 0 {
+        expect(mut c, "held.name == \"duration\"", "=> true")?
+        expect(mut c, "provide { Fixed } { play(Player { draw: held.clone() }, 40) }", "=> 42")?
+        return
+    }
+    expect(mut c, "let .Found(held) = Render.discover()", "defined held")?
+    expect(mut c, "let .Found(named) = Render.resolve(\"duration\")", "defined named")?
+    expect(mut c, "let .Found(held) = Render.resolve(\"plain\")", "error Mismatch")?
+    expect(mut c, "let .Found(held) = Render.resolve(\"absent\")", "error Missing")?
+    expect(mut c, "held.name == named.name", "=> true")?
+    expect(mut c, "demo()", "=> 42")?
+    expect(mut c, ":save $path", "saved")?
+    expect(mut c, "watch(\"absent\", 40)", "=> 1")?
+    expect(mut c, "watch(\"plain\", 40)", "=> 2")?
+    expect(mut c, "watch(\"duration\", 0)", "=> 7")?
+    expect(mut c, "handle Absent(x: bool) -> u64 needs { Bonus }", "defined Absent")?
+    expect(mut c, "Absent.discover() is .Missing", "=> true")?
+    expect(mut c, "fn second(x: live.Movie) -> u64 needs { live.Bonus } fails { live.Missing } { x.minutes + Bonus.add() + 10 }", "defined second")?
+    expect(mut c, "Render.discover() is .Ambiguous", "=> true")?
+    expect(mut c, "watch(\"second\", 40)", "=> 52")?
+    expect(mut c, "fn alternate(h: Render, x: u64) -> u64 { provide { Double } { try { match h.try_call(Movie { minutes: x })? { .Returned(n) => n, .Missing => 11, .Mismatch => 12 } } catch { Missing { code } => code } } }", "defined alternate")?
+    expect(mut c, "alternate(Render { name: \"duration\" }, 40)", "=> 44")?
+    expect(mut c, "alternate(Render { name: \"duration\" }, 0)", "=> 7")?
+    expect(mut c, "alternate(Render { name: \"none\" }, 0)", "=> 11")?
+    expect(mut c, "alternate(Render { name: \"plain\" }, 0)", "=> 12")?
+    expect(mut c, "fn bad(h: Render, m: Movie) -> u64 needs { Bonus } { h.call(m) }", "error")?
+    expect(mut c, "fn worse(h: Render, m: Movie) -> u64 fails { Missing } { h.call(m)? }", "error")?
+    expect(mut c, "handle Update(mut n: u64) needs { Bonus }", "defined Update")?
+    expect(mut c, "fn add(mut n: u64) needs { Bonus } { n += Bonus.add() }", "defined add")?
+    expect(mut c, "fn mutate() -> u64 { let .Found(h) = Update.discover() else { return 0 }; let n = 40u64; provide { Fixed } { h.call(mut n) }; n }", "defined mutate")?
+    expect(mut c, "mutate()", "=> 42")?
+    expect(mut c, "fn change() -> u64 { let d = definition(\"duration\"); let .Found(h) = Render.from_definition(d) else { return 0 }; let edited = new_definition(\"fn duration(m: Movie) -> u64 needs { Bonus } fails { Missing } { m.minutes + Bonus.add() + 5 }\").install(); if Render.from_definition(d) is .Stale { alternate(h, 40) } else { 1 } }", "defined change")?
+    expect(mut c, "change()", "=> 49")?
+    expect(mut c, "watch(\"duration\", 40)", "=> 47")?
+    expect(mut c, "let .Found(held) = Render.discover()", "error Ambiguous")?
+    expect(mut c, "alternate(held, 40)", "=> 49")?
+    expect(mut c, "fn duration(m: Movie) -> u64 { m.minutes }", "defined duration")?
+    expect(mut c, "alternate(held, 40)", "=> 12")?
 }

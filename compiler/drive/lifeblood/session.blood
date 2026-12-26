@@ -93,6 +93,11 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
         let locals = ""
         for i in 0..image.values.len() {
             let item = image.values[i]
+            if item.after.starts_with("held ") {
+                let spec = held_spec(image, item.after[5..item.after.len])?
+                locals = "${locals}let ${item.before} = ${spec.before} { name: ${blood.print.quoted_item(spec.after)} }\n"
+                continue
+            }
             if item.after.starts_with("fn") {
                 let spec = reference_spec(item.after)?
                 text = "$text${reference_target(image, spec.after, spec.before, "V$i")?}\n"
@@ -291,7 +296,12 @@ priv fn live_submit(mut s: LiveSession, input: str, mut stats: LiveMetrics) -> s
         s.image = move draft
         return reply
     }
-    if reference_binding(line)? is .Some(binding) {
+    let saved = reference_binding(line)?
+    if line.starts_with("let .Found(") {
+        let _ = live_prepare(mut s, draft, mut stats)?
+        saved = .Some(held_binding(draft, line, s.proofs)?)
+    }
+    if saved is .Some(binding) {
         live_put(mut draft.values, binding.before, binding.after)?
         let p = live_prepare(mut s, draft, mut stats)?
         s.last = [move p]

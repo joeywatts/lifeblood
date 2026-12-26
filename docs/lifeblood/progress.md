@@ -25,3 +25,9 @@ Local work on lifeblood/m1. Starting commit e91bd4df. Each entry names its paren
 - Ran `/tmp/lifeblood-check /tmp/lifeblood bench` with no other build running. All 1,000 edits passed with one check each, all 100 identical inputs had zero checks, all 1,000 warm reruns executed steps with zero new words. Median edit 26.72 ms and warm rerun 78.70 µs.
 - Added edit-to-answer and cold launch/restore samples and tested u64 maximum across restarts. Built the checker in isolation with `d=$(mktemp -d); cp apps/lifeblood-check/*.blood "$d"; (cd "$d" && BLOOD_JOBS=2 blood build --dev lifeblood_check.main -o /tmp/lifeblood-check)`. Ran `/tmp/lifeblood-check /tmp/lifeblood` successfully.
 - Initial whole-repository `blood check` was killed by the 16 GiB cgroup (exit 137). Next run resource-conscious verification and the expanded benchmark.
+
+## Finish checks · from 34802db9
+
+- Whole-workspace `blood check` and `blood lint` hit the 16 GiB cgroup limit (exit 137).
+- `BASE_REF=e91bd4df tools/kaizen-check --strict` passed. Added Copy to metrics and reported startup errors. Repeated `blood-dev ci ratchet-diff --base e91bd4df --ratchet lint --scope std --scope compiler --include-advice` passed with zero findings across five files.
+- Focused check and lint use BLOOD_JOBS=2 BLOOD_THREADS=2 and paths compiler/drive/lifeblood/ compiler/eval/live.blood apps/lifeblood-check/. Check /tmp/lb-targetcheck and /tmp/lb-targetlint before resuming. Rebuild after lint edits and run the expanded benchmark before release. [First run](measurements.md).

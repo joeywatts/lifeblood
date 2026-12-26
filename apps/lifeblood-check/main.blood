@@ -114,7 +114,7 @@ pub fn main() -> u8 {
             0u8
         } catch {
             std.sys.IoError { path, .. } => { let _ = try std.os.print("FAIL $path\n"); 1u8 }
-            _ => 1u8
+            _ => { std.sys.Stdio.eprintln("could not start integration check"); 1u8 }
         }
     }
 }

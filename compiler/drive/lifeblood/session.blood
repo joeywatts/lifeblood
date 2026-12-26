@@ -2,6 +2,7 @@
 /// visible revision, which changes only after all fallible work succeeds.
 namespace blood.drive
 
+@derive(Copy)
 priv struct LiveMetrics {
     priv checks: u64 = 0
     priv hits: u64 = 0
@@ -157,6 +158,6 @@ pub fn lifeblood() -> u8 {
                 std.os.print("$reply\n")?
             }
             0u8
-        } catch { _ => 1u8 }
+        } catch { _ => { std.sys.Stdio.eprintln("Lifeblood failed to initialize or communicate with the session"); 1u8 } }
     }
 }

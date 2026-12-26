@@ -2,7 +2,8 @@
 /// data and ambiguous numbers. No stored text is run during open.
 namespace blood.drive
 
-priv const LIVE_HEADER: str = "lifeblood 3 blood-typed-v1"
+priv const LIVE_HEADER: str = "lifeblood 4 blood-template-v1"
+priv const LIVE_V3: str = "lifeblood 3 blood-typed-v1"
 priv const LIVE_V2: str = "lifeblood 2 blood-expr-v1"
 priv const LIVE_NUMERIC: str = "lifeblood 1 blood-u64-v1"
 priv const LIVE_LIMIT: u64 = 1048576
@@ -10,13 +11,22 @@ priv const LIVE_LIMIT: u64 = 1048576
 priv fn live_encode(image: LiveImage, header: str = LIVE_HEADER) -> str {
     let out = "$header\n"
     for name in image.ops { out = "${out}expose $name\n" }
+    for family in image.families { out = "${out}type ${family.ty}\n" }
+    for i in 0..image.families.len() {
+        for form in image.families[i].forms {
+            out = "${out}form $i"
+            for arg in form.args { out = "$out $arg" }
+            out = "$out ${form.body}\n"
+        }
+    }
     for f in image.functions { out = "$out${f.after}\n" }
     for v in image.values {
-        let tag = if v.after.starts_with("quote ") { "code" } else if v.after == "true" || v.after == "false" { "bool" } else { "val" }
+        let tag = if v.after.starts_with("LbTree") { "term" } else if v.after.starts_with("quote ") { "code" } else if v.after == "true" || v.after == "false" { "bool" } else { "val" }
         out = "$out$tag ${v.before} ${v.after}\n"
     }
     if image.body != "" {
         let tag = if image.boolean { if image.code { "pred" } else { "flag" } } else if image.code { "tree" } else { "expr" }
+        if image.result is .Some(i) { tag = if image.code { "syntax $i" } else { "value $i" } }
         out = "$out$tag ${image.body}\n"
     }
     "${out}end\n"
@@ -26,11 +36,50 @@ priv fn live_decode(source: str) -> LiveImage fails { blood.eval.Gap } {
     if source.len > LIVE_LIMIT || !source.ends_with("\nend\n") { fail live_error("incomplete or oversized image") }
     let image = LiveImage {}
     let lines = std.text.lines(source)
-    if lines.len() < 2 || lines.len() > 771 || (lines[0] != LIVE_HEADER && lines[0] != LIVE_V2 && lines[0] != LIVE_NUMERIC) { fail live_error("incompatible image") }
+    if lines.len() < 2 || lines.len() > 18000 || (lines[0] != LIVE_HEADER && lines[0] != LIVE_V3 && lines[0] != LIVE_V2 && lines[0] != LIVE_NUMERIC) { fail live_error("incompatible image") }
     for i in 1..(lines.len()-1) {
         let row = lines[i]
         if row.len > 32780 { fail live_error("record too long") }
-        if row.starts_with("fn ") {
+        let current = lines[0] == LIVE_HEADER
+        if current && row.starts_with("type ") {
+            let ty = row[5..row.len].clone()
+            let cur = blood.ParseCursor { tokens: blood.parse_lex(ty) ?? fail live_error("bad type"), pos: 0 }
+            if live_type(mut cur, ty)? != ty || !(blood.peek_kind(cur) is blood.Tok.End) { fail live_error("bad type") }
+            let _ = live_family(mut image, ty)?
+        } else if current && row.starts_with("form ") {
+            let pair = std.text.split_once(row[5..row.len], " {") ?? fail live_error("invalid template")
+            let ids = std.text.split(pair.before, " ")
+            let args: Vec<u64> = []
+            for id in ids {
+                let n = std.num.parse_u64(id) ?? fail live_error("invalid type index")
+                if n >= image.families.len() { fail live_error("missing type") }
+                args.push(n)
+            }
+            if args.len() == 0 { fail live_error("missing result type") }
+            let family = args[0]
+            let children: Vec<u64> = []
+            for j in 1..args.len() { children.push(args[j]) }
+            let body = "{${pair.after}"
+            live_expression(body)?
+            image.families[family].forms.push(LiveForm { body, args: children })
+        } else if current && row.starts_with("term ") {
+            let pair = std.text.split_once(row[5..row.len], " ") ?? fail live_error("invalid term")
+            let head = std.text.split_once(pair.after, ".") ?? fail live_error("invalid term type")
+            let family = live_index(image, head.before) ?? fail live_error("missing term type")
+            let cur = blood.ParseCursor { tokens: blood.parse_lex(pair.after) ?? fail live_error("invalid term"), pos: 1 }
+            let _ = live_describe(image, family, mut cur, 0)?
+            if !(blood.peek_kind(cur) is blood.Tok.End) { fail live_error("trailing term") }
+            live_put(mut image.values, pair.before, pair.after)?
+        } else if current && (row.starts_with("syntax ") || row.starts_with("value ")) {
+            image.code = row.starts_with("syntax ")
+            let start = if image.code { 7u64 } else { 6u64 }
+            let pair = std.text.split_once(row[start..row.len], " ") ?? fail live_error("invalid entry")
+            let n = std.num.parse_u64(pair.before) ?? fail live_error("invalid entry type")
+            if n >= image.families.len() { fail live_error("missing entry type") }
+            image.result = .Some(n)
+            image.body = pair.after.clone()
+            live_expression(live_lower(image.body, image.ops)?)?
+        } else if row.starts_with("fn ") || (current && (row.starts_with("struct ") || row.starts_with("enum "))) {
             let _ = live_function(mut image, row)?
         } else if lines[0] != LIVE_NUMERIC && row.starts_with("expose ") {
             live_expose(mut image, row[7..row.len].clone())?
@@ -39,7 +88,7 @@ priv fn live_decode(source: str) -> LiveImage fails { blood.eval.Gap } {
             if !pair.after.starts_with("quote ") { fail live_error("expected frozen quote") }
             live_frozen(pair.after, image.ops) ?? fail live_error("invalid frozen tree")
             live_put(mut image.values, pair.before, pair.after)?
-        } else if lines[0] == LIVE_HEADER && row.starts_with("bool ") {
+        } else if (lines[0] == LIVE_HEADER || lines[0] == LIVE_V3) && row.starts_with("bool ") {
             let pair = std.text.split_once(row[5..row.len], " ") ?? fail live_error("invalid bool record")
             if pair.after != "true" && pair.after != "false" { fail live_error("invalid bool") }
             live_put(mut image.values, pair.before, pair.after)?
@@ -48,7 +97,7 @@ priv fn live_decode(source: str) -> LiveImage fails { blood.eval.Gap } {
             let n = std.num.parse_u64(pair.after) ?? fail live_error("invalid value")
             live_put(mut image.values, pair.before, "$n")?
         } else if row.starts_with("expr ") || (lines[0] != LIVE_NUMERIC && row.starts_with("tree ")) ||
-            (lines[0] == LIVE_HEADER && (row.starts_with("pred ") || row.starts_with("flag "))) {
+            ((lines[0] == LIVE_HEADER || lines[0] == LIVE_V3) && (row.starts_with("pred ") || row.starts_with("flag "))) {
             image.code = row.starts_with("tree ") || row.starts_with("pred ")
             image.boolean = row.starts_with("pred ") || row.starts_with("flag ")
             image.body = row[5..row.len].clone()

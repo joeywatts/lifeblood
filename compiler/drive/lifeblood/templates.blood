@@ -1,0 +1,231 @@
+/// Each template contributes one constructor to the result type's syntax.
+/// Blood checks the original block in the corresponding interpreter arm.
+namespace blood.drive
+
+priv struct LiveForm {
+    priv body: str
+    priv args: Vec<u64>
+}
+
+priv struct LiveFamily {
+    priv ty: str
+    priv forms: Vec<LiveForm> = []
+}
+
+priv fn live_family(mut image: LiveImage, ty: str) -> u64 fails { blood.eval.Gap } {
+    for i in 0..image.families.len() {
+        if image.families[i].ty == ty { return i }
+    }
+    let i = image.families.len()
+    if i >= 64 { fail live_error("too many syntax types") }
+    image.families.push(LiveFamily { ty: ty.clone() })
+    i
+}
+
+priv fn live_emit_families(image: LiveImage) -> str fails { blood.eval.Gap } {
+    let out = ""
+    for i in 0..image.families.len() {
+        let family = image.families[i]
+        if family.forms.len() == 0 { fail live_error("quote a value of this type first") }
+        let variants = ""
+        let arms = ""
+        for k in 0..family.forms.len() {
+            let form = family.forms[k]
+            let fields: Vec<str> = []
+            let params: Vec<str> = []
+            for j in 0..form.args.len() {
+                fields.push("LbTree${form.args[j]}")
+                params.push("lbSplice${j}End")
+            }
+            let types = if fields.len() == 0 { "" } else { "(${std.text.join(fields, ", ")})" }
+            let names = if params.len() == 0 { "" } else { "(${std.text.join(params, ", ")})" }
+            variants = "${variants}Q$k$types\n"
+            arms = "${arms}.Q$k$names => ${form.body}\n"
+        }
+        out = "${out}enum LbTree$i {\n$variants}\nfn LbTree$i.eval(lbRoot: LbTree$i) -> ${family.ty} { match lbRoot {\n$arms} }\n"
+        if out.len > LIVE_LIMIT { fail live_error("template limit") }
+    }
+    move out
+}
+
+priv fn live_index(image: LiveImage, name: str) -> Option<u64> {
+    for i in 0..image.families.len() {
+        if name == "LbTree$i" { return .Some(i) }
+    }
+    .None
+}
+
+priv fn live_binding(image: LiveImage, name: str) -> Option<u64> {
+    for v in image.values {
+        if v.before == name && v.after.starts_with("LbTree") {
+            let pair = std.text.split_once(v.after, ".") ?? return .None
+            return live_index(image, pair.before)
+        }
+    }
+    .None
+}
+
+priv fn live_template(mut image: LiveImage, family: u64, block: str, params: Vec<std.text.Pair>, pattern: bool) -> str fails { blood.eval.Gap } {
+    if block.contains("lbSplice") || block.contains("lbRoot") { fail live_error("reserved template identifier") }
+    let ts = blood.parse_lex(block) ?? fail live_error("invalid template")
+    let args: Vec<u64> = []
+    let values: Vec<str> = []
+    let body = ""
+    let start = 0u64
+    for j in 0..ts.len() {
+        if ts[j].text != "$$" { continue }
+        if j+1 >= ts.len() || !blood.derive_out_ident_ok(ts[j+1].text) { fail live_error("expected a named code splice") }
+        let name = ts[j+1].text
+        let n = values.len()
+        body = "$body${block[start..ts[j].span.lo.to_u64()]}(lbSplice${n}End.eval())"
+        start = ts[j+1].span.hi.to_u64()
+        if pattern { values.push(name.clone()); continue }
+        let index = live_binding(image, name)
+        for p in params {
+            if p.before == name { index = live_index(image, p.after) }
+        }
+        let .Some(i) = index else { fail live_error("expected a Code splice") }
+        args.push(i)
+        values.push("${name}.clone()")
+    }
+    body = "$body${block[start..block.len]}"
+    let fields = if values.len() == 0 { "" } else { "(${std.text.join(values, ", ")})" }
+    let k = image.families[family].forms.len()
+    for j in 0..k {
+        let old = image.families[family].forms[j]
+        if old.body == body && (pattern || old.args == args) {
+            return if pattern { ".Q$j$fields" } else { "LbTree$family.Q$j$fields" }
+        }
+    }
+    if pattern { fail live_error("no matching template for this type") }
+    if k >= 256 { fail live_error("too many templates") }
+    image.families[family].forms.push(LiveForm { body, args })
+    "LbTree$family.Q$k$fields"
+}
+
+/// Consume a type with the upstream parser, including nested type arguments.
+priv fn live_type(mut cur: blood.ParseCursor, src: str) -> str fails { blood.eval.Gap } {
+    let lo = blood.peek_lo(cur).to_u64()
+    let t = blood.new_surface()
+    let _ = blood.parse_type(mut cur, mut t) ?? fail live_error("expected Blood type")
+    src[lo..cur.last_hi.to_u64()].clone()
+}
+
+priv fn live_code_type(mut image: LiveImage, src: str) -> Option<u64> fails { blood.eval.Gap } {
+    let cur = blood.ParseCursor { tokens: blood.parse_lex(src) ?? fail live_error("invalid type"), pos: 0 }
+    let tag = blood.peek_token(cur).text
+    if tag != "Code" && tag != "Expr" { return .None }
+    blood.skip_token(mut cur)
+    if blood.peek_token(cur).text != "<" { return .None }
+    blood.skip_token(mut cur)
+    let ty = live_type(mut cur, src)?
+    if blood.peek_token(cur).text != ">" { fail live_error("expected >") }
+    blood.skip_token(mut cur)
+    if !(blood.peek_kind(cur) is blood.Tok.End) { fail live_error("trailing type input") }
+    if tag == "Expr" && (ty == "u64" || ty == "bool") { return .None }
+    .Some(live_family(mut image, ty)?)
+}
+
+priv fn live_templates(mut image: LiveImage, src: str, target: Option<u64>) -> str fails { blood.eval.Gap } {
+    if target is .None && !src.contains("Code") && !src.contains("Expr<") { return src.clone() }
+    let cur = blood.ParseCursor { tokens: blood.parse_lex(src) ?? fail live_error("bad template"), pos: 0 }
+    let params: Vec<std.text.Pair> = []
+    let result = target
+    let out = ""
+    let start = 0u64
+    while !(blood.peek_kind(cur) is blood.Tok.End) {
+        let pos = cur.pos
+        let lo = blood.peek_lo(cur).to_u64()
+        let word = blood.peek_token(cur).text
+        if (word == "Code" || word == "Expr") && pos+1 < cur.tokens.len() && cur.tokens[pos+1].text == "<" {
+            let full = live_type(mut cur, src)?
+            let .Some(i) = live_code_type(mut image, full)? else { continue }
+            if pos >= 2 && cur.tokens[pos-1].text == ":" {
+                params.push(std.text.Pair { before: cur.tokens[pos-2].text.clone(), after: "LbTree$i" })
+            }
+            if pos > 0 && cur.tokens[pos-1].text == "->" { result = .Some(i) }
+            out = "$out${src[start..lo]}LbTree$i"
+            start = cur.last_hi.to_u64()
+        } else if word == "quote" && (result is .Some(_) || params.len() > 0) {
+            blood.skip_token(mut cur)
+            let at = blood.peek_lo(cur).to_u64()
+            let tree = blood.new_surface()
+            cur.quote_depth = 1
+            let _ = blood.parse_braces(mut cur, mut tree) ?? fail live_error("bad quote block")
+            cur.quote_depth = 0
+            let end = cur.last_hi.to_u64()
+            let pattern = blood.peek_token(cur).text == "=>"
+            let index = if pattern && params.len() > 0 { live_index(image, params[0].after) } else { result }
+            let .Some(i) = index else { fail live_error("expected Code return type") }
+            let lowered = live_template(mut image, i, src[at..end], params, pattern)?
+            out = "$out${src[start..lo]}$lowered"
+            start = end
+        } else { blood.skip_token(mut cur) }
+    }
+    "$out${src[start..src.len]}"
+}
+
+priv fn live_describe(image: LiveImage, i: u64, mut cur: blood.ParseCursor, depth: u64) -> str fails { blood.eval.Gap } {
+    if depth > 48 || i >= image.families.len() || blood.peek_token(cur).text != "." { fail live_error("invalid syntax tree") }
+    blood.skip_token(mut cur)
+    let key = std.text.strip_prefix(blood.peek_token(cur).text, "Q") ?? fail live_error("invalid constructor")
+    let k = std.num.parse_u64(key) ?? fail live_error("invalid tag")
+    blood.skip_token(mut cur)
+    if k >= image.families[i].forms.len() { fail live_error("unknown template") }
+    let form = image.families[i].forms[k]
+    let text = form.body.clone()
+    for j in 0..form.args.len() {
+        let delim = if j == 0 { "(" } else { "," }
+        if blood.peek_token(cur).text != delim { fail live_error("invalid splice") }
+        blood.skip_token(mut cur)
+        let child = live_describe(image, form.args[j], mut cur, depth+1)?
+        text = std.text.replace(text, "(lbSplice${j}End.eval())", "($child)")
+        if text.len > 32768 { fail live_error("tree too large") }
+    }
+    if form.args.len() > 0 {
+        if blood.peek_token(cur).text != ")" { fail live_error("extra splice") }
+        blood.skip_token(mut cur)
+    }
+    move text
+}
+
+priv struct LiveSignature {
+    priv args: Vec<u64>
+    priv result: u64
+}
+
+/// Look up the checked declaration instead of guessing a return type from a
+/// diagnostic. Only code-to-code functions participate in staged expansion.
+priv fn live_signature(image: LiveImage, op: str) -> Option<LiveSignature> {
+    if image.families.len() == 0 { return .None }
+    for item in image.functions {
+        if item.before != op { continue }
+        let t = blood.parse(item.after) ?? return .None
+        let .Fn { params, ret: .Some(ret), .. } = t.items[0].kind else { return .None }
+        let result = live_index(image, live_slice(item.after, t.types[ret.index()].span)) ?? return .None
+        let args: Vec<u64> = []
+        for p in params {
+            let i = live_index(image, live_slice(item.after, t.types[p.ty.index()].span)) ?? return .None
+            args.push(i)
+        }
+        return .Some(LiveSignature { args, result })
+    }
+    .None
+}
+
+priv fn live_result_family(image: LiveImage, line: str) -> Option<u64> {
+    if image.families.len() == 0 { return .None }
+    let cur = blood.ParseCursor { tokens: blood.parse_lex(line) ?? return .None, pos: 0 }
+    let t = blood.new_surface()
+    let id = blood.parse_expr(mut cur, mut t) ?? return .None
+    if !(blood.peek_kind(cur) is blood.Tok.End) { return .None }
+    match t.exprs[id.index()].kind {
+        .Path { name } => live_binding(image, name)
+        .Call { callee, .. } => {
+            let .Path { name } = t.exprs[callee.index()].kind else { return .None }
+            let sig = live_signature(image, name) ?? return .None
+            .Some(sig.result)
+        }
+        _ => .None
+    }
+}

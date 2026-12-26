@@ -102,8 +102,37 @@ priv fn live_flag(b: bool) -> LiveResult {
     LiveResult { source: word.clone(), tree: word.clone() }
 }
 
+/// Copy a bounded structural view before releasing the VM heap. Only syntax
+/// constructors are fed back to Blood. Other displays are diagnostic.
+priv fn live_data(h: Heap, v: Val, syntax: bool, depth: u64, mut count: u64) -> str fails { Gap } {
+    count += 1
+    if depth > 48 || count > 512 { fail Gap { what: "result exceeds display limits" } }
+    let tag = ""
+    let children: Vec<Val> = []
+    match v {
+        .Unit => return "()"
+        .Bool(b) => return if b { "true" } else { "false" }
+        .Bits(bits) => return "$bits"
+        .Str { s, .. } => return std.text.replace(std.text.replace(s, "\n", "\\n"), "\r", "\\r")
+        .Fn { .. } => return "<function>"
+        .Cell { id } => match heap_try_get(h, id)? {
+            .Enum { variant, fields } => {
+                tag = if syntax { ".Q$variant" } else { "variant[$variant]" }
+                children = fields.clone()
+            }
+            .Record { fields } => { children = fields.clone() }
+            .Buf { items } => { children = items.clone() }
+            _ => return "<opaque>"
+        }
+    }
+    if children.len() == 0 && tag != "" { return tag }
+    let parts: Vec<str> = []
+    for child in children { parts.push(live_data(h, child, syntax, depth+1, mut count)?) }
+    "$tag(${std.text.join(parts, ", ")})"
+}
+
 /// Execute one type-checked entry. No guest heap reference escapes.
-pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>, ops: Vec<str>, boolean: bool) -> (LiveResult, u64, u64) fails { Gap, Trap } {
+pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>, ops: Vec<str>, boolean: bool, general: bool = false) -> (LiveResult, u64, u64) fails { Gap, Trap } {
     let entry = p.module.entry
     let h = heap_new()
     let budget = Budget { max_steps: 100000 }
@@ -116,7 +145,10 @@ pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>,
     let result = eval_run_loop(p.module, p.callees, entry, [], mut h,
         meta_hosts_empty(), mut cap, mut p.bc, mut clk, mut cov, mut deadline, FIBER_SEED)?
     let count = 0u64
-    let value = if code {
+    let value = if general {
+        let data = live_data(h, result.value, code, 0, mut count)?
+        LiveResult { source: data.clone(), tree: data.clone() }
+    } else if code {
         let prefix = "lbLocal"
         for slot in slots {
             while slot.contains(prefix) { prefix = "${prefix}x" }

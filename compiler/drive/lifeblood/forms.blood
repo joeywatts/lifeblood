@@ -130,6 +130,8 @@ priv fn lower_quotes(src: str, ops: Vec<str>) -> str fails { blood.Rejected } {
 }
 
 priv struct LiveExpansion {
+    priv op: str
+    priv raw: Vec<str>
     slots: Vec<str>
     prefix: str
     call: str
@@ -137,7 +139,7 @@ priv struct LiveExpansion {
 }
 
 /// Read one innermost bang call. Its operands are syntax, never eager arguments.
-priv fn next_expansion(src: str, ops: Vec<str>) -> Option<LiveExpansion> fails { blood.Rejected } {
+priv fn next_expansion(src: str, image: LiveImage) -> Option<LiveExpansion> fails { blood.Rejected } {
     if !src.contains("!") { return .None }
     let tokens = blood.parse_lex(src)?
     let found = 0u64
@@ -149,21 +151,25 @@ priv fn next_expansion(src: str, ops: Vec<str>) -> Option<LiveExpansion> fails {
     }
     if found == 0 { return .None }
     let op = tokens[found-1].text.clone()
+    let typed = live_signature(image, op) is .Some(_)
+    let raw: Vec<str> = []
     let prefix = src[0..tokens[found-1].span.lo.to_u64()].clone()
     let cur = blood.ParseCursor { tokens: move tokens, pos: found+2, quote_depth: 1 }
     let slots: Vec<str> = []
     let args = ""
     while blood.peek_token(cur).text != ")" {
         let t = blood.new_surface()
+        let lo = blood.peek_lo(cur).to_u64()
         let root = blood.parse_expr(mut cur, mut t)?
-        let arg = expr_lower(t, root, src, 0, true, ops, mut slots)?
+        raw.push(src[lo..cur.last_hi.to_u64()].clone())
+        let arg = if typed { "" } else { expr_lower(t, root, src, 0, true, image.ops, mut slots)? }
         args = if args == "" { arg } else { "$args, $arg" }
         if blood.peek_token(cur).text == ")" { break }
         if blood.peek_token(cur).text != "," { fail blood.parse_gap(0, "expected comma") }
         blood.skip_token(mut cur)
     }
     let suffix = src[blood.peek_token(cur).span.hi.to_u64()..src.len].clone()
-    .Some(LiveExpansion { slots, prefix, call: "${op}($args)", suffix })
+    .Some(LiveExpansion { op, raw, slots, prefix, call: "${op}($args)", suffix })
 }
 
 /// macro name(a, b) = body abbreviates an ordinary Expr transformer.

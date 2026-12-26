@@ -1,0 +1,190 @@
+/// A short-lived view of one checked declaration. IDs address this snapshot only.
+namespace blood.drive
+
+priv struct LiveNode {
+    priv tag: str
+    priv detail: str = ""
+    priv binding: str = ""
+    priv ty: str = ""
+    priv text: str = ""
+    priv lo: u64 = 0
+    priv hi: u64 = 0
+    priv parent: u64
+    priv children: Vec<u64> = []
+}
+
+priv struct LiveArena {
+    priv target: str = ""
+    priv source: str = ""
+    priv root: u64 = 0
+    priv nodes: Vec<LiveNode> = []
+}
+
+priv fn arena_kind(e: std.meta.ExprNode, text: str) -> (str, str) {
+    match e {
+        .Lit { .. } | .LitU64 { .. } | .LitI64 { .. } | .Bool { .. } | .Int { .. } | .Uint { .. } | .Str { .. } => ("Literal", text.clone())
+        .Binary { op, .. } => ("Binary", blood.pratt_binop_spelling(op))
+        .Unary { .. } => ("Unary", "")
+        .Local { name } => ("Local", name.clone())
+        .Let { name, .. } => ("Let", name.clone())
+        .Param { index } => ("Param", "p$index")
+        .Field { field, .. } => ("Field", field.clone())
+        .Call { member, has_member, .. } => {
+            let head = std.text.split_once(text, "(") ?? std.text.Pair { before: text.clone(), after: "" }
+            ("Call", if has_member { member.clone() } else { head.before.trim().clone() })
+        }
+        .CallClosure { .. } => ("Invoke", "")
+        .Def { .. } => ("Definition", "")
+        .StructInit { .. } => ("Record", "")
+        .StructUpdate { .. } => ("Update", "")
+        .EnumInit { .. } => ("Variant", "")
+        .Block { .. } => ("Block", "")
+        .If { .. } => ("If", "")
+        .Match { .. } => ("Match", "")
+        .Is { .. } => ("Is", "")
+        .Tuple { .. } => ("Tuple", "")
+        .List { .. } | .ArrayRepeat { .. } => ("List", "")
+        .Index { .. } => ("Index", "")
+        .Assign { .. } => ("Assign", "")
+        .Closure { .. } => ("Closure", "")
+        .For { .. } => ("For", "")
+        .TailLoop { .. } => ("Loop", "")
+        .Return { .. } => ("Return", "")
+        .Move { .. } => ("Move", "")
+        .Try { .. } => ("Try", "")
+        .Destructure { .. } => ("Destructure", "")
+        _ => ("Other", "")
+    }
+}
+
+priv fn arena_type(g: blood.cfg.Cfg, ty: blood.TyId, names: blood.drive_core.SlotNames) -> str {
+    blood.drive_core.spell_ty(blood.detach_ty(g.types, ty), names) ?? ""
+}
+
+priv fn arena_facts(mut a: LiveArena, g: blood.cfg.Cfg, names: blood.drive_core.SlotNames) {
+    for j in 0..g.ops.rows.len() {
+        let .Some(origin) = g.spans.rows[j] else { continue }
+        let i = origin.to_u64()
+        if i >= a.nodes.len() { continue }
+        let .Some(temp) = blood.cfg.op_defines(g.ops.rows[j]) else { continue }
+        a.nodes[i].ty = arena_type(g, g.temp_ty(temp), names)
+    }
+    for closure in g.closures.rows { arena_facts(mut a, closure.body, names) }
+}
+
+/// Join the canonical expression arena to the checker's typed operations and
+/// ingest's byte spans. This uses the same CheckCore as the K2 lint driver.
+priv fn arena_capture(mut cs: blood.query.QuerySession, sites: ImportSites, id: blood_core.DefId, mut a: LiveArena)
+    needs { std.sys.Fs } fails { blood.query.QueryFault, blood.eval.Gap } {
+    let input = cs.member_at(id)? ?? fail live_error("missing member")
+    let ctx = sites.context(input.name) ?? fail live_error("missing source map")
+    let draft = blood.ingest.hydrate_slot_draft(move input.form, input.targets) ?? fail live_error("cannot hydrate member")
+    let .Fn { func } = draft.def.kind else { fail live_error("expected a function") }
+    let core = lint_k2_core(mut cs, id)? ?? fail live_error("missing checked core")
+    let .Checked { cfg, slot_lineages, .. } = core.types else { fail live_error("missing checked body") }
+    let pres = ctx.pres.clone()
+    for lineage in slot_lineages {
+        let name = ""
+        if lineage is .Some(lin) && cs.binding(blood.query.as_id(lin)) is .Some(d) {
+            name = blood.ingest.vis_label(d.label)
+        }
+        pres.slots.push(name)
+    }
+    let names = blood.drive_core.slot_names_of(.Some(pres))
+    let n = draft.def.exprs.len()
+    if n > 512 || func.body.id >= n { fail live_error("invalid or oversized arena") }
+    a.root = func.body.id
+    a.source = ctx.item_text.clone()
+    for i in 0..n {
+        let lo = 0u64
+        let hi = 0u64
+        if i < ctx.smap.expr_spans.len() {
+            let span = ctx.smap.expr_spans[i]
+            lo = ctx.smap.prefix_bytes.to_u64() + span.rel_lo.to_u64()
+            hi = lo + span.len.to_u64()
+            if hi > a.source.len { fail live_error("bad expression span") }
+        }
+        let text = a.source[lo..hi].clone()
+        let (tag, detail) = arena_kind(draft.def.exprs[i], text)
+        let node = LiveNode { tag, detail, text, lo, hi, parent: n }
+        let edges: Vec<(u64, bool)> = []
+        blood.check.sn_push_children(draft.def.exprs[i], false, mut edges)
+        for edge in edges {
+            if edge.0 >= n { fail live_error("bad child") }
+            node.children.push(edge.0)
+        }
+        a.nodes.push(node)
+    }
+    for i in 0..n {
+        let kids = a.nodes[i].children.clone()
+        for j in kids { a.nodes[j].parent = i }
+    }
+    arena_facts(mut a, cfg, names)
+    let scope = blood.scoped_pres_locals(draft.def, 512, 65536) ?? fail live_error("scope limit")
+    for i in 0..n {
+        if scope.expr_at(i) is .Some(slot) {
+            a.nodes[i].binding = "b$slot"
+            if slot.to_u64() < ctx.smap.locals.len() {
+                a.nodes[i].detail = ctx.smap.locals[slot.to_u64()].clone()
+            }
+            if draft.def.exprs[i] is .Local { .. } {
+                for local in cfg.locals.rows {
+                    if local.pres_local is .Some(k) && k == slot {
+                        a.nodes[i].ty = arena_type(cfg, local.ty, names)
+                        break
+                    }
+                }
+            }
+        }
+        if draft.def.exprs[i] is .Param { index } && index.to_u64() < cfg.locals.rows.len() {
+            a.nodes[i].ty = arena_type(cfg, cfg.locals.rows[index.to_u64()].ty, names)
+        }
+    }
+    // Control flow can lower directly to edges, with no defining temp.
+    // Recover those result types from the checked tail expressions.
+    for j in 0..n {
+        let i = n-1-j
+        let tail: Option<u64> = match draft.def.exprs[i] {
+            .Let { body, .. } | .Destructure { body, .. } => .Some(body.id)
+            .Block { tail, has_tail: true, .. } => .Some(tail.id)
+            .If { then_branch, else_branch, .. } if a.nodes[then_branch.id].ty == a.nodes[else_branch.id].ty => .Some(then_branch.id)
+            .Match { arms, .. } if arms.len() > 0 && a.nodes[i].ty == "" => .Some(arms[0].body.id)
+            _ => .None
+        }
+        if tail is .Some(t) && a.nodes[t].ty != "" { a.nodes[i].ty = a.nodes[t].ty.clone() }
+    }
+    a.nodes[a.root].ty = arena_type(cfg, cfg.header.ret, names)
+}
+
+priv fn arena_open(mut s: LiveSession, name: str, mut stats: LiveMetrics) -> LiveArena
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
+    let draft = s.image.clone()
+    let target = name.clone()
+    if live_binding(draft, name) is .Some(i) {
+        for v in s.image.values {
+            if v.before != name { continue }
+            let cur = blood.ParseCursor { tokens: blood.parse_lex(v.after) ?? fail live_error("invalid code"), pos: 1 }
+            let body = live_describe(draft, i, mut cur, 0)?
+            target = "lbArenaProbe"
+            let _ = live_function(mut draft, "fn lbArenaProbe() -> ${s.image.families[i].ty} $body")?
+        }
+    }
+    s.arena = LiveArena { target }
+    defer { s.arena = LiveArena {} }
+    let _ = live_prepare(mut s, draft, mut stats)?
+    if s.arena.nodes.len() == 0 { fail live_error("expected a Code value or a named function") }
+    s.arena.clone()
+}
+
+priv fn arena_display(a: LiveArena) -> str {
+    let out = "root ${a.root}"
+    for i in 0..a.nodes.len() {
+        let row = a.nodes[i]
+        let ty = if row.ty == "" { "?" } else { row.ty.clone() }
+        let kids = ["$j" for j in row.children]
+        let extra = if row.detail == "" { "" } else { " ${row.detail}" }
+        let binding = if row.binding == "" { "" } else { " @${row.binding}" }
+        out = "$out | $i ${row.tag}$extra$binding : $ty [${std.text.join(kids, ",")}]"
+    }
+    move out
+}

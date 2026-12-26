@@ -168,8 +168,23 @@ priv fn live_data(m: compiler.BirModule, ty: u32, h: Heap, v: Val, syntax: bool,
     "$tag(${std.text.join(parts, ", ")})"
 }
 
+/// Edit carries either source or a node ID. Avoid round-tripping display text.
+priv fn live_edit(h: Heap, v: Val) -> LiveResult fails { Gap } {
+    let .Enum { variant, fields } = heap_try_get(h, heap_id(v)?)? else { fail Gap { what: "expected Edit" } }
+    if variant == 0 && fields.len() == 0 { return LiveResult { source: "", tree: "keep" } }
+    if fields.len() != 1 { fail Gap { what: "invalid edit" } }
+    match (variant, fields[0]) {
+        (1, .Str { s, .. }) => LiveResult { source: s.clone(), tree: "replace" }
+        (2, .Bits(n)) => LiveResult { source: "$n", tree: "use" }
+        (3, .Str { s, .. }) => LiveResult { source: s.clone(), tree: "operator" }
+        (4, .Bits(n)) => LiveResult { source: "$n", tree: "replace" }
+        (5, .Bool(b)) => LiveResult { source: if b { "true" } else { "false" }, tree: "replace" }
+        _ => fail Gap { what: "invalid edit payload" }
+    }
+}
+
 /// Execute one type-checked entry. No guest heap reference escapes.
-pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>, ops: Vec<str>, boolean: bool, general: bool = false) -> (LiveResult, u64, u64) fails { Gap, Trap } {
+pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>, ops: Vec<str>, boolean: bool, general: bool = false, edit_at: Option<u64> = .None) -> (LiveResult, u64, u64) fails { Gap, Trap } {
     let entry = p.module.entry
     let h = heap_new()
     let budget = Budget { max_steps: 100000 }
@@ -179,10 +194,12 @@ pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>,
     let cov = EdgeCoverage {}
     let deadline = NoDeadline {}
     let before = p.bc.words.len()
-    let result = eval_run_loop(p.module, p.callees, entry, [], mut h,
+    let args: Vec<Val> = []
+    if edit_at is .Some(i) { args.push(.Bits(i)) }
+    let result = eval_run_loop(p.module, p.callees, entry, args, mut h,
         meta_hosts_empty(), mut cap, mut p.bc, mut clk, mut cov, mut deadline, FIBER_SEED)?
     let count = 0u64
-    let value = if general {
+    let value = if edit_at is .Some(_) { live_edit(h, result.value)? } else if general {
         let ty = p.module.functions[entry.to_u64()].function.return_type
         let data = live_data(p.module, ty, h, result.value, code, 0, mut count)?
         LiveResult { source: data.clone(), tree: data.clone() }

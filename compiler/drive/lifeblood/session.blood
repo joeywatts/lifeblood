@@ -20,6 +20,7 @@ priv struct LiveImage {
     priv boolean: bool = false
     priv ops: Vec<str> = []
     priv families: Vec<LiveFamily> = []
+    priv scratch: str = ""
     priv result: Option<u64> = .None
 }
 
@@ -28,6 +29,7 @@ priv struct LiveSession {
     priv state: blood.query.ResidentState
     priv dir: str
     priv last: Vec<blood.eval.LiveProgram> = []
+    priv arena: LiveArena = LiveArena {}
     priv verbose: bool = false
 }
 
@@ -80,13 +82,20 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
     let ty = if image.boolean { if image.code { "Predicate" } else { "bool" } } else if image.code { "Expr" } else { "u64" }
     if image.result is .Some(i) { ty = if image.code { "LbTree$i" } else { image.families[i].ty.clone() } }
     text = "$text${live_emit_families(image)?}"
-    text = "${text}fn cell() -> $ty {\n"
-    for item in image.values {
-        let value = if item.after.starts_with("LbTree") { item.after.clone() } else if item.after.starts_with("quote ") || item.after == "true" || item.after == "false" { live_lower(item.after, image.ops)? } else { "${item.after}u64" }
-        text = "${text}let ${item.before} = $value\n"
+    if image.scratch != "" {
+        text = "$text${image.scratch}\n"
+    } else {
+        text = "${text}fn cell() -> $ty {\n"
+        for item in image.values {
+            let value = if item.after.starts_with("LbTree") { item.after.clone() } else if item.after.starts_with("quote ") || item.after == "true" || item.after == "false" { live_lower(item.after, image.ops)? } else { "${item.after}u64" }
+            text = "${text}let ${item.before} = $value\n"
+        }
+        let body = if image.body == "" { "0u64" } else { live_lower(image.body, image.ops)? }
+        text = "$text($body\n)\n}\n"
     }
-    let body = if image.body == "" { "0u64" } else { live_lower(image.body, image.ops)? }
-    text = "$text($body\n)\n}\n"
+    if text.contains("Arena") || text.contains("NodeKind") || text.contains("-> Edit") {
+        text = "$text\n$LIVE_ARENA_GUEST\n"
+    }
     if image.ops.len() > 0 || text.contains("Expr") || text.contains("Predicate") {
         text = "$text\n$LIVE_GUEST\nfn expr_call(op: u64, x: u64) -> u64 {\n"
         for i in 0..image.ops.len() {
@@ -96,7 +105,7 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
         text = "${text}let empty: [u64; 0] = []; empty[op] }\n"
     }
     if text.len > LIVE_LIMIT { fail live_error("session too large") }
-    let m = try { live_compile(mut s.state, s.dir, text, mut stats)? } catch {
+    let m = try { live_compile(mut s.state, s.dir, text, mut stats, mut s.arena)? } catch {
         blood.eval.Gap { what } => fail live_error(what)
         _ => fail live_error("compiler store or link failure")
     }
@@ -210,6 +219,11 @@ priv fn live_submit(mut s: LiveSession, input: str, mut stats: LiveMetrics) -> s
         s.last = [move checked]
         s.image = move image
         return "opened"
+    }
+    if input.starts_with(":rewrite ") || input.starts_with(":query ") { return arena_command(mut s, input, mut stats)? }
+    if input.starts_with(":tree ") {
+        let arena = arena_open(mut s, input[6..input.len].trim(), mut stats)?
+        return arena_display(arena)
     }
     let draft = s.image.clone()
     if input.starts_with(":expand ") { return live_expand(mut s, mut draft, input[8..input.len].trim(), mut stats, true)? }

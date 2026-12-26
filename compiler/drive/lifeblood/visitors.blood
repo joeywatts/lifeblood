@@ -1,0 +1,155 @@
+/// Guest programs see the snapshot through a typed, immutable lookup function.
+/// There is no compiler state or mutable heap handle in the guest.
+namespace blood.drive
+
+priv fn arena_lookup(a: LiveArena) -> str fails { blood.eval.Gap } {
+    let n = a.nodes.len()
+    let next = Vec.filled(n, n)
+    for row in a.nodes {
+        for k in 1..row.children.len() { next[row.children[k-1]] = row.children[k] }
+    }
+    let out = "fn lbLookup(id: u64) -> Node {\n"
+    for i in 0..n {
+        let row = a.nodes[i]
+        let first = if row.children.len() == 0 { n } else { row.children[0] }
+        let payload = match row.tag {
+            "Literal" | "Binary" | "Local" | "Let" | "Param" | "Field" | "Call" => "(${blood.print.quoted_item(row.detail)})"
+            _ => ""
+        }
+        out = "${out}if id == $i { return Node { id, kind: .${row.tag}$payload, binding: ${blood.print.quoted_item(row.binding)}, ty: ${blood.print.quoted_item(row.ty)}, text: ${blood.print.quoted_item(row.text)}, parent: ${row.parent}, first: $first, next: ${next[i]}, count: ${row.children.len()}, lo: ${row.lo}, hi: ${row.hi} } }\n"
+        if out.len > LIVE_LIMIT { fail live_error("arena source limit") }
+    }
+    "${out}let empty: [Node; 0] = []; empty[id].clone() }\n"
+}
+
+priv fn arena_worker(mut s: LiveSession, a: LiveArena, visitor: str, edit: bool, mut stats: LiveMetrics) -> blood.eval.LiveProgram
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
+    let draft = s.image.clone()
+    let init = "let a = Arena { root: ${a.root}, size: ${a.nodes.len()}, read: lbLookup }"
+    let ty = ""
+    for f in draft.functions {
+        if f.before != visitor { continue }
+        let t = blood.parse(f.after) ?? fail live_error("invalid visitor")
+        let .Fn { ret: .Some(ret), .. } = t.items[0].kind else { fail live_error("expected visitor function") }
+        ty = live_slice(f.after, t.types[ret.index()].span)
+    }
+    if ty == "" { fail live_error("unknown visitor") }
+    let entry = if edit {
+        "fn cell(i: u64) -> Edit { $init; ${visitor}(a, a.node(i)) }"
+    } else {
+        "fn cell() -> $ty { $init; ${visitor}(a) }"
+    }
+    draft.scratch = "${arena_lookup(a)?}$entry"
+    live_prepare(mut s, draft, mut stats)?
+}
+
+priv struct LivePatch {
+    priv lo: u64
+    priv hi: u64
+    priv text: str
+}
+
+priv fn arena_patch(mut p: blood.eval.LiveProgram, a: LiveArena, mut stats: LiveMetrics) -> str fails { blood.eval.Gap, blood.eval.Trap } {
+    let changes: Vec<LivePatch> = []
+    let budget = 0u64
+    for i in 0..a.nodes.len() {
+        let (result, words, steps) = blood.eval.live_value(mut p, false, false, [], [], false, false, .Some(i))?
+        stats.steps += steps
+        stats.words += words
+        budget += steps
+        if budget > 1000000 { fail live_error("rewrite step limit") }
+        if result.tree == "keep" { continue }
+        let row = a.nodes[i]
+        if row.hi <= row.lo { fail live_error("node has no editable span") }
+        let text = result.source.clone()
+        if result.tree == "operator" {
+            if row.tag != "Binary" || row.children.len() != 2 { fail live_error("expected a binary node") }
+            let test_src = "1 $text 2"
+            let cur = blood.ParseCursor { tokens: blood.parse_lex(test_src) ?? fail live_error("invalid operator"), pos: 0 }
+            let t = blood.new_surface()
+            let root = blood.parse_expr(mut cur, mut t) ?? fail live_error("invalid operator")
+            let .Binary { op, .. } = t.exprs[root.index()].kind else { fail live_error("expected binary operator") }
+            if blood.pratt_binop_spelling(op) != text { fail live_error("invalid operator spelling") }
+            text = "(${a.nodes[row.children[0]].text}) $text (${a.nodes[row.children[1]].text})"
+        }
+        if result.tree == "use" {
+            let j = std.num.parse_u64(text) ?? fail live_error("invalid node ID")
+            if !row.children.contains(j) { fail live_error("Use expects a direct child") }
+            if row.tag != "Binary" && row.tag != "Unary" && row.tag != "Field" && row.tag != "Call" && row.tag != "Tuple" && row.tag != "Index" {
+                fail live_error("cannot lift across a binding")
+            }
+            text = a.nodes[j].text.clone()
+        }
+        if text.len > 8192 || text.contains("\n") || text.contains("\r") { fail live_error("invalid replacement") }
+        live_expression(text)?
+        for prior in changes {
+            if row.lo < prior.hi && prior.lo < row.hi { fail live_error("overlapping edits") }
+        }
+        changes.push(LivePatch { lo: row.lo, hi: row.hi, text })
+    }
+    let out = ""
+    let start = 0u64
+    for _ in 0..changes.len() {
+        let idx = changes.len()
+        for i in 0..changes.len() {
+            if changes[i].lo >= start && (idx == changes.len() || changes[i].lo < changes[idx].lo) { idx = i }
+        }
+        if idx >= changes.len() { fail live_error("invalid patch order") }
+        let patch = changes[idx]
+        out = "$out${a.source[start..patch.lo]}(${patch.text})"
+        if out.len > 32768 { fail live_error("rewrite too large") }
+        start = patch.hi
+    }
+    "$out${a.source[start..a.source.len]}"
+}
+
+priv fn arena_command(mut s: LiveSession, input: str, mut stats: LiveMetrics) -> str
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.eval.Trap } {
+    let edit = input.starts_with(":rewrite ")
+    let start = if edit { 9u64 } else { 7u64 }
+    let rule = input[start..input.len].trim()
+    let dest = ""
+    if edit {
+        let pair = std.text.split_once(rule, "=") ?? fail live_error("expected name = visitor(target)")
+        dest = pair.before.trim()
+        rule = pair.after.trim()
+        if !blood.derive_out_ident_ok(dest) { fail live_error("invalid destination") }
+    }
+    let pair = std.text.split_once(rule, "(") ?? fail live_error("expected visitor(target)")
+    let visitor = pair.before.trim()
+    let raw = std.text.strip_suffix(pair.after, ")") ?? fail live_error("expected )")
+    let name = raw.trim()
+    if !blood.derive_out_ident_ok(name) || !blood.derive_out_ident_ok(visitor) { fail live_error("expected two names") }
+    let a = arena_open(mut s, name, mut stats)?
+    let p = arena_worker(mut s, a, visitor, edit, mut stats)?
+    if !edit {
+        let (answer, words, steps) = blood.eval.live_value(mut p, false, false, [], [], false, true)?
+        stats.steps += steps
+        stats.words += words
+        return "=> ${answer.tree}"
+    }
+    let source = arena_patch(mut p, a, mut stats)?
+    let draft = s.image.clone()
+    let reply = ""
+    if live_binding(draft, name) is .Some(i) {
+        let head = "fn lbArenaProbe() -> ${draft.families[i].ty} "
+        let split = std.text.split_once(source, head) ?? fail live_error("missing quote wrapper")
+        let body = split.after.trim()
+        live_expression(body)?
+        let term = live_template(mut draft, i, body, [], false)?
+        live_put(mut draft.values, dest, term)?
+        draft.body = dest.clone()
+        draft.code = true
+        draft.boolean = false
+        draft.result = .Some(i)
+        reply = "code $body"
+    } else {
+        let split = std.text.split_once(source, "fn $name") ?? fail live_error("not a live function")
+        let _ = live_function(mut draft, "fn $dest${split.after}")?
+        reply = "defined $dest"
+    }
+    let checked = live_prepare(mut s, draft, mut stats)?
+    s.last = [move checked]
+    s.image = move draft
+    move reply
+}

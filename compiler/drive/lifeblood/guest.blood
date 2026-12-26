@@ -103,3 +103,13 @@ fn Predicate.eval(e: Predicate) -> bool {
     test_in(e, args, .Empty)
 }
 """
+
+// These values exist only while a guest inspects a checked snapshot.
+priv const LIVE_ARENA_GUEST: str = """
+enum NodeKind { Literal(str), Binary(str), Unary, Local(str), Let(str), Param(str), Field(str), Call(str), Invoke, Definition, Record, Update, Variant, Block, If, Match, Is, Tuple, List, Index, Assign, Closure, For, Loop, Return, Move, Try, Destructure, Other }
+struct Node { id: u64, kind: NodeKind, binding: str, ty: str, text: str, parent: u64, first: u64, next: u64, count: u64, lo: u64, hi: u64 }
+struct Arena { root: u64, size: u64, read: fn(u64) -> Node }
+enum Edit { Keep, Replace(str), Use(u64), Operator(str), Number(u64), Bool(bool) }
+fn Arena.node(a: Arena, id: u64) -> Node { let read = a.read.clone(); read(id) }
+fn Arena.child(a: Arena, n: Node, index: u64) -> Node { let i = n.first; for j in 0..index { i = a.node(i).next }; a.node(i) }
+"""

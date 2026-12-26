@@ -8,18 +8,19 @@ pub struct LiveChange {
 }
 
 @derive(Eq, Copy)
-pub enum LiveAction { Tree, Inspect, Rewrite, Parse, Install, Bind, Rename }
+pub enum LiveAction { Tree, Inspect, Rewrite, Parse, Install, Bind, Rename, Lookup, TryLookup, Reference }
 
 @derive(Eq)
 pub struct LiveRequest {
     pub action: LiveAction = .Tree
+    pub signature: str = ""
     pub family: u64
     pub term: str
     pub rewrite: bool
     pub changes: Vec<LiveChange>
 }
 
-priv enum LiveHook { Tree(u64), Reflect }
+priv enum LiveHook { Tree(u64), Reflect, Resolve }
 
 priv struct LiveBridge {
     priv calls: Vec<Option<LiveHook>> = []
@@ -34,7 +35,7 @@ pub fn LiveProgram.enable_requests(mut p: LiveProgram, known: Vec<LiveRequest>) 
     p.bridge.known = known.clone()
     p.bridge.calls = Vec.filled(p.module.functions.len(), Option<LiveHook>.None)
     for n in p.module.names {
-        let hook = if n.name == "app:live.lbReflect" { LiveHook.Reflect } else {
+        let hook = if n.name == "app:live.lbResolve" { LiveHook.Resolve } else if n.name == "app:live.lbReflect" { LiveHook.Reflect } else {
             let suffix = std.text.strip_prefix(n.name, "app:live.lbDemand") ?? continue
             LiveHook.Tree(std.num.parse_u64(suffix) ?? continue)
         }
@@ -49,6 +50,18 @@ priv fn live_request_index(mut b: LiveBridge, m: compiler.BirModule, h: Heap, fu
     if vals.len() != 3 || params.len() != 3 { fail Gap { what: "bad live call" } }
     let count = 0u64
     let (action, family, term, rewrite) = match hook {
+        .Resolve => {
+            let .Str { s: name, .. } = vals[0] else { fail Gap { what: "expected lookup name" } }
+            let .Str { s: signature, .. } = vals[1] else { fail Gap { what: "expected function type" } }
+            if name.len > 32768 || signature.len > 8192 { fail Gap { what: "oversized lookup" } }
+            let action = match eval_bits(vals[2])? {
+                0 => LiveAction.Lookup
+                1 => LiveAction.TryLookup
+                2 => LiveAction.Reference
+                _ => fail Gap { what: "invalid lookup mode" }
+            }
+            return live_request_key(mut b, LiveRequest { action, signature: signature.clone(), term: name.clone(), family: 0, changes: [], rewrite: false })
+        }
         .Tree(i) => (LiveAction.Tree, i, live_data(m, params[0].ty, h, vals[0], true, 0, mut count)?, scalar_bool(vals[1])?)
         .Reflect => {
             let .Str { s, .. } = vals[0] else { fail Gap { what: "expected definition source" } }
@@ -78,7 +91,11 @@ priv fn live_request_index(mut b: LiveBridge, m: compiler.BirModule, h: Heap, fu
         changes.push(LiveChange { kind: edit.tree.clone(), text: edit.source.clone() })
         cursor = fields[1].clone()
     }
-    let request = LiveRequest { action, family, term, rewrite, changes }
+    live_request_key(mut b, LiveRequest { action, family, term, rewrite, changes })
+}
+
+priv fn live_request_key(mut b: LiveBridge, move request: LiveRequest) -> u64 {
+    let action = request.action
     // An install is an ordered write. It also invalidates earlier reads.
     if !(action is .Install) {
         for j in 0..b.known.len() {

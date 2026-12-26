@@ -103,3 +103,11 @@ Built the dev worker using Blood 0.0.23 and Clang 19. The live checker passed th
 Next work should generalize the unary u64 dynamic call adapter, support stable definition identities beyond names and improve guest diagnostics. String interpolation in guest function source failed resolution. Use renamed and structural edits for runtime-generated names. The compiler catalog still embeds stored source and rebuilds helper functions after writes.
 
 Final verification passed 73 focused tests (66 executed and 7 cached) across image, VM continuation, tracing and garbage collection suites, plus strict kaizen against 992ad925. No workspace-wide check, lint or ratchet verdict.
+
+## M9 · from 518a9aea
+
+Pushed M8 to origin. M9 is local on lifeblood/m9. [Typed function references](references.md) describes lookup, try_lookup, binding an installed definition, generic adapters and durable ref rows. Lookup resolves a runtime name against a concrete Blood function type. Calls use ordinary function values. The optional lookup distinguishes missing names from signature mismatches. A failed required bind aborts the draft. Effects and captured closures remain outside the guest boundary.
+
+Built the dev worker using Blood 0.0.23 and Clang 19. Verified 76 tests (69 executed and seven cached) across image, continuation, trace and GC suites. The integration checker passed through two restarts and strict kaizen passed against 518a9aea. No workspace-wide check, lint or ratchet verdict. The movie example returned 98 in 216 steps on three runs. Cold execution resumed three times. Reruns had zero checks and added 64 then zero bytecode words. A saved reference followed a price edit from 42 to 50. Binding a stale definition rejected a subsequent install and preserved 50.
+
+Next, consider exposing compiler-typed signatures in the definition catalog, improving mismatch diagnostics beyond the current compiler reason codes, and measuring the cost of cold lookup across larger images. Keep symbolic names and expected types separate from VM indices.

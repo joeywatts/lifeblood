@@ -131,3 +131,11 @@ Blood 0.0.23 dev build with Clang 19. The effects image returned 42 after discov
 Passed 80 focused tests (73 executed and seven cached), expanded integration with two restarts and strict kaizen against cea405ca. No workspace-wide lint or ratchet verdict.
 
 Next, investigate a fallible resolver for unknown targets, indexing large catalogs, and effectful references independent of prototype names. Preserve the compiler's final check of every call and measure cold preparation before changing the witness strategy.
+
+## M12 · from d1cc41b2
+
+Pushed M11 to origin. M12 is local on lifeblood/m12. [First-class effectful handles](handles.md) covers bodyless contracts, fallible name lookup and discovery, definition snapshots, required and fallible calls, provider choice at invocation and persistent symbolic bindings. The guest uses ordinary nominal structs and generated checked methods. Handles follow compatible replacements. A stale definition, an ambiguous discovery, an incompatible target and a domain failure are distinct outcomes.
+
+Verified 82 focused tests (69 executed and 13 cached), the integration checker through two restarts and strict kaizen against d1cc41b2. No workspace-wide check, lint or ratchet verdict. Also exercised zero arguments, move and mut parameters and a structured result. On Blood 0.0.23 dev with Clang 19, opening handles.image took 90 checks. Both runs returned 42 in 78 VM steps with no checks or suspensions, emitting 130 then zero new bytecode words.
+
+Next, measure dispatch and negative lookup as catalogs grow. Consider removing the clone requirement on results and supporting generic specializations. Keep provider authority at the call site and preserve separate handling of resolution outcomes and target failures.

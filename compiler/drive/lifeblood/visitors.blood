@@ -2,13 +2,13 @@
 /// There is no compiler state or mutable heap handle in the guest.
 namespace blood.drive
 
-priv fn arena_lookup(a: LiveArena) -> str fails { blood.eval.Gap } {
+priv fn arena_lookup(a: LiveArena, name: str = "lbLookup") -> str fails { blood.eval.Gap } {
     let n = a.nodes.len()
     let next = Vec.filled(n, n)
     for row in a.nodes {
         for k in 1..row.children.len() { next[row.children[k-1]] = row.children[k] }
     }
-    let out = "fn lbLookup(id: u64) -> Node {\n"
+    let out = "fn ${name}(id: u64) -> Node {\n"
     for i in 0..n {
         let row = a.nodes[i]
         let first = if row.children.len() == 0 { n } else { row.children[0] }
@@ -50,7 +50,7 @@ priv struct LivePatch {
 }
 
 priv fn arena_patch(mut p: blood.eval.LiveProgram, a: LiveArena, mut stats: LiveMetrics) -> str fails { blood.eval.Gap, blood.eval.Trap } {
-    let changes: Vec<LivePatch> = []
+    let edits: Vec<blood.eval.LiveChange> = []
     let budget = 0u64
     for i in 0..a.nodes.len() {
         let (result, words, steps) = blood.eval.live_value(mut p, false, false, [], [], false, false, .Some(i))?
@@ -58,11 +58,22 @@ priv fn arena_patch(mut p: blood.eval.LiveProgram, a: LiveArena, mut stats: Live
         stats.words += words
         budget += steps
         if budget > 1000000 { fail live_error("rewrite step limit") }
-        if result.tree == "keep" { continue }
+        if result.request is .Some(_) { fail live_error("unexpected compiler request in command visitor") }
+        edits.push(blood.eval.LiveChange { kind: result.tree.clone(), text: result.source.clone() })
+    }
+    arena_apply(a, edits)?
+}
+
+priv fn arena_apply(a: LiveArena, edits: Vec<blood.eval.LiveChange>) -> str fails { blood.eval.Gap } {
+    if edits.len() != a.nodes.len() { fail live_error("wrong edit count") }
+    let changes: Vec<LivePatch> = []
+    for i in 0..edits.len() {
+        let result = edits[i]
+        if result.kind == "keep" { continue }
         let row = a.nodes[i]
         if row.hi <= row.lo { fail live_error("node has no editable span") }
-        let text = result.source.clone()
-        if result.tree == "operator" {
+        let text = result.text.clone()
+        if result.kind == "operator" {
             if row.tag != "Binary" || row.children.len() != 2 { fail live_error("expected a binary node") }
             let test_src = "1 $text 2"
             let cur = blood.ParseCursor { tokens: blood.parse_lex(test_src) ?? fail live_error("invalid operator"), pos: 0 }
@@ -72,7 +83,7 @@ priv fn arena_patch(mut p: blood.eval.LiveProgram, a: LiveArena, mut stats: Live
             if blood.pratt_binop_spelling(op) != text { fail live_error("invalid operator spelling") }
             text = "(${a.nodes[row.children[0]].text}) $text (${a.nodes[row.children[1]].text})"
         }
-        if result.tree == "use" {
+        if result.kind == "use" {
             let j = std.num.parse_u64(text) ?? fail live_error("invalid node ID")
             if !row.children.contains(j) { fail live_error("Use expects a direct child") }
             if row.tag != "Binary" && row.tag != "Unary" && row.tag != "Field" && row.tag != "Call" && row.tag != "Tuple" && row.tag != "Index" {

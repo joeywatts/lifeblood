@@ -169,7 +169,12 @@ priv fn arena_open(mut s: LiveSession, name: str, mut stats: LiveMetrics) -> Liv
             let _ = live_function(mut draft, "fn lbArenaProbe() -> ${s.image.families[i].ty} $body")?
         }
     }
-    s.arena = LiveArena { target }
+    arena_snapshot(mut s, draft, target, mut stats)?
+}
+
+priv fn arena_snapshot(mut s: LiveSession, draft: LiveImage, target: str, mut stats: LiveMetrics) -> LiveArena
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
+    s.arena = LiveArena { target: target.clone() }
     defer { s.arena = LiveArena {} }
     let _ = live_prepare(mut s, draft, mut stats)?
     if s.arena.nodes.len() == 0 { fail live_error("expected a Code value or a named function") }

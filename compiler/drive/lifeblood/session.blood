@@ -72,7 +72,7 @@ priv fn live_lower(line: str, ops: Vec<str>) -> str fails { blood.eval.Gap } {
     live_sugar(src) ?? fail live_error("invalid typed form")
 }
 
-priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetrics) -> blood.eval.LiveProgram
+priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetrics, replies: Vec<LiveReply> = []) -> blood.eval.LiveProgram
     needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
     let text = "namespace live\n"
     for item in image.functions {
@@ -93,6 +93,8 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
         let body = if image.body == "" { "0u64" } else { live_lower(image.body, image.ops)? }
         text = "$text($body\n)\n}\n"
     }
+    let reflective = image.families.len() != 0 && live_uses_methods(text)
+    if reflective { text = "$text\n${live_methods(image, replies)?}\n" }
     if text.contains("Arena") || text.contains("NodeKind") || text.contains("-> Edit") {
         text = "$text\n$LIVE_ARENA_GUEST\n"
     }
@@ -109,7 +111,12 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
         blood.eval.Gap { what } => fail live_error(what)
         _ => fail live_error("compiler store or link failure")
     }
-    blood.eval.live_program(move m)
+    let p = blood.eval.live_program(move m)
+    if reflective && image.scratch == "" {
+        let known = [r.request.clone() for r in replies]
+        p.enable_requests(known)
+    }
+    move p
 }
 
 /// Retry the entry signature only. A refused edit never executes.
@@ -141,6 +148,7 @@ priv fn live_execute(mut p: blood.eval.LiveProgram, image: LiveImage, mut stats:
     let (answer, words, steps) = blood.eval.live_value(mut p, image.code, expand, slots, image.ops, image.boolean, image.result is .Some(_))?
     stats.words += words
     stats.steps += steps
+    if answer.request is .Some(_) { return answer }
     if image.code && image.result is .Some(i) {
         let cur = blood.ParseCursor { tokens: blood.parse_lex(answer.source) ?? fail live_error("invalid code result"), pos: 0 }
         answer.tree = live_describe(image, i, mut cur, 0)?
@@ -180,7 +188,9 @@ priv fn live_expand(mut s: LiveSession, mut draft: LiveImage, input: str, mut st
         stage.body = call
         stage.code = true
         let p = live_infer(mut s, mut stage, mut stats, output is .Some(_), true)?
-        let result = live_execute(mut p, stage, mut stats, true, part.slots)?
+        let first = live_execute(mut p, stage, mut stats, true, part.slots)?
+        let result = live_resolve(mut s, mut p, mut stage, mut stats, move first, true, part.slots)?
+        draft.families = stage.families.clone()
         if output is .Some(_) {
             if preview && part.prefix == "" && part.suffix == "" { return result.tree.clone() }
             line = "${part.prefix}(${result.source}.eval())${part.suffix}"
@@ -207,6 +217,14 @@ priv fn live_submit(mut s: LiveSession, input: str, mut stats: LiveMetrics) -> s
     if input == ":run" {
         if s.image.body == "" { fail live_error("no calculation") }
         let result = live_execute(mut s.last[0], s.image, mut stats)?
+        if result.request is .Some(_) {
+            let draft = s.image.clone()
+            let p = s.last[0].clone()
+            let final_value = live_resolve(mut s, mut p, mut draft, mut stats, move result)?
+            s.last = [move p]
+            s.image = move draft
+            return live_reply(s.image.code, final_value)
+        }
         return live_reply(s.image.code, result)
     }
     if input.starts_with(":save ") {
@@ -299,7 +317,8 @@ priv fn live_submit(mut s: LiveSession, input: str, mut stats: LiveMetrics) -> s
         draft.boolean = lowered.starts_with("Predicate.") || lowered == "true" || lowered == "false"
     }
     let p = live_infer(mut s, mut draft, mut stats, strict, only_code)?
-    let value = live_execute(mut p, draft, mut stats)?
+    let first = live_execute(mut p, draft, mut stats)?
+    let value = live_resolve(mut s, mut p, mut draft, mut stats, move first)?
     if key != "" {
         let data = if draft.result is .Some(_) { value.source.clone() } else if draft.code { "quote { ${value.source} }" } else { value.tree.clone() }
         live_put(mut draft.values, key, data)?
@@ -311,9 +330,22 @@ priv fn live_submit(mut s: LiveSession, input: str, mut stats: LiveMetrics) -> s
     live_reply(s.image.code, value)
 }
 
-/// Run a local, pure numeric session using the upstream compiler and VM.
+/// Evaluate the saved entry directly. No commands are parsed and no file is
+/// written, even if the running program creates additional code values.
+priv fn live_headless(mut s: LiveSession, path: str) -> str
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.eval.Trap } {
+    let image = live_read(path)?
+    if image.body == "" { fail live_error("no saved calculation") }
+    let stats = LiveMetrics {}
+    let p = live_prepare(mut s, image, mut stats)?
+    let first = live_execute(mut p, image, mut stats)?
+    let result = live_resolve(mut s, mut p, mut image, mut stats, move first)?
+    result.tree.clone()
+}
+
+/// Run a local, pure session using the upstream compiler and VM.
 pub fn lifeblood() -> u8 {
-    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemEnv, std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } {
         try {
             let dir = std.os.temp_dir("/tmp", "lifeblood")?
             defer { let _ = (try std.os.remove_all(dir)).ok() }
@@ -322,6 +354,19 @@ pub fn lifeblood() -> u8 {
             blood.store_v2.initialize("$dir/store", blood.query.IMAGE_WRITER, blood.query.IMAGE_BRANCH, mut cuts)?
             let s = LiveSession { dir: dir.clone(), state: blood.query.ResidentState.new() }
             defer s.state.close()
+            let args = std.os.args()
+            if args.len() != 0 {
+                if args.len() != 2 || args[0] != "run" {
+                    std.sys.Stdio.eprintln("usage: lifeblood [run IMAGE]")
+                    return 2
+                }
+                let answer = try { live_headless(mut s, args[1])? } catch {
+                    blood.eval.Gap { what } => { std.sys.Stdio.eprintln("error $what"); return 1 }
+                    blood.eval.Trap { .. } => { std.sys.Stdio.eprintln("trap"); return 1 }
+                }
+                std.os.print("$answer\n")?
+                return 0
+            }
             let reader = std.io.StdinLineReader.new(std.io.Options.bounded(8192))
             std.os.print("ready\n")?
             while true {

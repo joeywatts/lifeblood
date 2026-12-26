@@ -1,0 +1,121 @@
+/// Pure guest evaluation may ask for a new checked tree. Restart the same
+/// calculation with a typed answer compiled into the next module. The VM
+/// matches requests by the complete code value and edits, never call order.
+namespace blood.drive
+
+priv struct LiveReply {
+    priv request: blood.eval.LiveRequest
+    priv arena: LiveArena = LiveArena {}
+    priv term: str = ""
+}
+
+priv const LIVE_COLLECT: str = """
+enum LbChanges { End, More(Edit, LbChanges) }
+fn lbCollect(a: Arena, visit: fn(Arena, Node) -> Edit) -> LbChanges {
+    let changes = LbChanges.End
+    let changed = false
+    for j in 0..a.size {
+        let n = a.node(a.size - 1 - j)
+        let edit = visit(a, n)
+        if !(edit is .Keep) { changed = true }
+        changes = LbChanges.More(move edit, move changes)
+    }
+    if !changed { return .End }
+    move changes
+}
+fn lbMissing(i: u64) -> Node { let empty: [Node; 0] = []; empty[i].clone() }
+"""
+
+/// Check token boundaries so comments, string literals and layout do not
+/// determine whether a module gets the methods.
+priv fn live_uses_methods(text: str) -> bool {
+    if !text.contains("arena") && !text.contains("rewrite") { return false }
+    let tokens = blood.parse_lex(text) ?? return false
+    let dot = false
+    for tok in tokens {
+        if dot && (tok.text == "arena" || tok.text == "rewrite") { return true }
+        dot = tok.text == "."
+    }
+    false
+}
+
+priv fn live_methods(image: LiveImage, replies: Vec<LiveReply>) -> str fails { blood.eval.Gap } {
+    let out = "$LIVE_COLLECT\n"
+    for i in 0..image.families.len() {
+        let reads = ""
+        let writes = ""
+        for j in 0..replies.len() {
+            let r = replies[j]
+            if r.request.family != i { continue }
+            if r.request.rewrite {
+                writes = "${writes}if key == $j { return ${r.term} }\n"
+            } else {
+                out = "$out${arena_lookup(r.arena, "lbLookup$j")?}\n"
+                reads = "${reads}if key == $j { return Arena { root: ${r.arena.root}, size: ${r.arena.nodes.len()}, read: lbLookup$j } }\n"
+            }
+        }
+        let methods = """
+pub fn lbDemand$i(q: LbTree$i, write: bool, edits: LbChanges) -> u64 {
+    let empty: [u64; 0] = []
+    empty[0]
+}
+fn LbTree$i.arena(q: LbTree$i) -> Arena {
+    let key = lbDemand$i(q, false, .End)
+    $reads
+    Arena { root: 0, size: 0, read: lbMissing }
+}
+fn LbTree$i.rewrite(q: LbTree$i, visit: fn(Arena, Node) -> Edit) -> LbTree$i {
+    let a = q.arena()
+    let edits = lbCollect(a, visit)
+    if edits is .End { return q.clone() }
+    let key = lbDemand$i(q, true, edits)
+    $writes
+    q.clone()
+}
+"""
+        out = "$out$methods\n"
+        if out.len > LIVE_LIMIT { fail live_error("live method size limit") }
+    }
+    move out
+}
+
+priv fn live_answer(mut s: LiveSession, mut image: LiveImage, replies: Vec<LiveReply>, request: blood.eval.LiveRequest, mut stats: LiveMetrics) -> LiveReply
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
+    let i = request.family
+    if i >= image.families.len() { fail live_error("unknown code family") }
+    let head = "fn lbArenaProbe() -> ${image.families[i].ty} "
+    if request.rewrite {
+        for prior in replies {
+            if !prior.request.rewrite && prior.request.family == i && prior.request.term == request.term {
+                let source = arena_apply(prior.arena, request.changes)?
+                let split = std.text.split_once(source, head) ?? fail live_error("missing quote wrapper")
+                let body = split.after.trim()
+                live_expression(body)?
+                let term = live_template(mut image, i, body, [], false)?
+                return LiveReply { request: request.clone(), term }
+            }
+        }
+        fail live_error("rewrite needs a checked arena")
+    }
+    let cur = blood.ParseCursor { tokens: blood.parse_lex(request.term) ?? fail live_error("invalid guest term"), pos: 0 }
+    let body = live_describe(image, i, mut cur, 0)?
+    if !(blood.peek_kind(cur) is blood.Tok.End) { fail live_error("trailing term input") }
+    let draft = image.clone()
+    let _ = live_function(mut draft, "$head$body")?
+    let arena = arena_snapshot(mut s, draft, "lbArenaProbe", mut stats)?
+    LiveReply { request: request.clone(), arena }
+}
+
+priv fn live_resolve(mut s: LiveSession, mut p: blood.eval.LiveProgram, mut draft: LiveImage, mut stats: LiveMetrics,
+    move value: blood.eval.LiveResult, expand: bool = false, slots: Vec<str> = []) -> blood.eval.LiveResult
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.eval.Trap } {
+    let replies: Vec<LiveReply> = []
+    while value.request is .Some(request) {
+        if replies.len() >= 24 || stats.steps > 1000000 { fail live_error("live compilation budget") }
+        let reply = live_answer(mut s, mut draft, replies, request, mut stats)?
+        replies.push(move reply)
+        p = live_prepare(mut s, draft, mut stats, replies)?
+        value = live_execute(mut p, draft, mut stats, expand, slots)?
+    }
+    move value
+}

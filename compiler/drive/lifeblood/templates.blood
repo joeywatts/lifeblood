@@ -242,6 +242,7 @@ priv fn live_result_family(image: LiveImage, line: str) -> Option<u64> {
     if !(blood.peek_kind(cur) is blood.Tok.End) { return .None }
     match t.exprs[id.index()].kind {
         .Path { name } => live_binding(image, name)
+        .DotCall { recv, member, .. } if member == "rewrite" => live_result_family(image, live_slice(line, t.exprs[recv.index()].span))
         .Call { callee, .. } => {
             let .Path { name } = t.exprs[callee.index()].kind else { return .None }
             let sig = live_signature(image, name) ?? return .None

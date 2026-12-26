@@ -55,3 +55,11 @@ Initial worker passed the previous checker and evaluated a shadowing example to 
 - Built the worker and isolated checker with Blood 0.0.23 and Clang 19 as in M2. Ran /tmp/lifeblood3-check /tmp/lifeblood3 successfully across three workers. The six image tests passed (five executed, one cached). Strict kaizen passed against bb898ffc.
 - Reopened an actual M2 demo and evaluated q to 42. Reopened the M3 demo and recovered 42, false, 120 and 27. Also tested boolean calculation persistence, shadowing a quoted local, comparisons, lazy branches and a pattern transformer invoked with bang.
 - Before expanding to more types, replace signature retries with a compiler query for the result type and track scope when moving open subtrees. Current guarantees cover the supported lexical forms described in typed.md. Whole-workspace checks remain outside this focused run due to the earlier memory limit.
+
+## M4 · from f741b137
+
+Pushed M3 to origin. Created lifeblood/m4 locally. Fixed four stale calls in query fixtures that had blocked the earlier lint ratchet. Added per-result template enums, guest transformations, data declarations, a VM display driven by BIR layouts and a format 4 image. See [the example and boundaries](templates.md).
+
+Built the worker with Blood 0.0.23 and Clang 19 using the M2 cache and built the isolated checker from apps/lifeblood-check. Ran /tmp/lifeblood4-check /tmp/lifeblood4 successfully with mixed M1 through M4 cases across two restarts. Reopened an actual format 3 image. In a fresh process the movie example returned true, Moon and 98. A repeated record evaluation emitted zero words and did zero compiler checks. A wrong field type took zero VM steps and preserved the previous answer.
+
+For the next iteration, expose typed child identities from the compiler so patterns can split closed syntax without a prior template. Evaluate edit latency as schemas grow. The current family scheme can invalidate previously exhaustive matches, and the session uses a trusted pure package. Whole-repository check and lint remain unverified.

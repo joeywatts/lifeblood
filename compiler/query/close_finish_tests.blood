@@ -852,7 +852,7 @@ priv fn cft_type_final(h: blood.Hash, move types: Vec<compiler.BirTypeNode>) -> 
 
 test "finish_bind_runtime reports missing runtime for RuntimeCell types and accepts Shared" {
     let slab = cft_type_final(cft_hash(9501), [compiler.BirTypeNode.Unit, compiler.BirTypeNode.RuntimeCell { kind: compiler.RuntimeCellKind.SlabArena, elem: 0 }])?
-    assert try { let _ = finish_bind_runtime([slab], Map.new(), [], Map.new())?; false } catch {
+    assert try { let _ = finish_bind_runtime([slab], Map.new(), [], Map.new(), false)?; false } catch {
         CloseFinishFault.MissingRuntime { missing } => missing == ["std.rt.slab_free"] && !missing.contains("std.rt.buf_flush")
         CloseFinishFault.InvalidTarget { .. } => false
         CloseFinishFault.EmptyTests => false
@@ -868,7 +868,7 @@ test "finish_bind_runtime reports missing runtime for RuntimeCell types and acce
     assert want_buf_glue.contains("std.rt.buf_copy_val_aligned") && want_buf_glue.contains("std.rt.buf_free_sized") && !want_buf_glue.contains("std.rt.buf_flush")
     for kind in [compiler.RuntimeCellKind.Channel, compiler.RuntimeCellKind.Sink] {
         let fu = cft_type_final(cft_hash(9502), [compiler.BirTypeNode.Unit, compiler.BirTypeNode.RuntimeCell { kind, elem: 0 }])?
-        assert try { let _ = finish_bind_runtime([fu], Map.new(), [], Map.new())?; false } catch {
+        assert try { let _ = finish_bind_runtime([fu], Map.new(), [], Map.new(), false)?; false } catch {
             CloseFinishFault.MissingRuntime { missing } => missing == want_buf_glue && !missing.contains("std.rt.buf_flush")
             CloseFinishFault.InvalidTarget { .. } => false
             CloseFinishFault.EmptyTests => false
@@ -882,7 +882,7 @@ test "finish_bind_runtime reports missing runtime for RuntimeCell types and acce
         }
     }
     let shared = cft_type_final(cft_hash(9503), [compiler.BirTypeNode.Unit, compiler.BirTypeNode.RuntimeCell { kind: compiler.RuntimeCellKind.Shared, elem: 0 }])?
-    let (rt_out, by_name) = finish_bind_runtime([shared], Map.new(), [], Map.new())?
+    let (rt_out, by_name) = finish_bind_runtime([shared], Map.new(), [], Map.new(), false)?
     assert rt_out.len() == 0 && by_name.len() == 0
 }
 
@@ -968,7 +968,7 @@ test "finish_bind_runtime fails closed on an enum nominal with OOB field type" {
     let fu = cft_type_final(h, [compiler.BirTypeNode.Unit, compiler.BirTypeNode.Enum { def: 0 }])?
     fu.content = cft_hash(9699)
     let want_item = blood.query.finish_item(Option<compiler.SymbolName>.None, cft_hash(9699))
-    assert try { let _ = finish_bind_runtime([fu], Map.new(), [], noms)?; false } catch {
+    assert try { let _ = finish_bind_runtime([fu], Map.new(), [], noms, false)?; false } catch {
         CloseFinishFault.Malformed { item, at } => item == want_item && at == 0
         CloseFinishFault.InvalidTarget { .. } => false
         CloseFinishFault.EmptyTests => false

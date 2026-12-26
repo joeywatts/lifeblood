@@ -85,7 +85,10 @@ priv fn run_stage(binary: str, dir: str, script: str, stage: u64, path: str, ben
             fixture(mut c, script)?
             expect(mut c, ":save $path", "saved")?
         } else { restored(mut c, path, stage)? }
-        if !bench { expressions(mut c, "$path.code", stage)? }
+        if !bench {
+            expressions(mut c, "$path.code", stage)?
+            typed(mut c, "$path.typed", stage)?
+        }
     } catch {
         err => { c.abort(); fail err }
     }

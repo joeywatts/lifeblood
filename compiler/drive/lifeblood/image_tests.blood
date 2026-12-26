@@ -46,3 +46,15 @@ test "VM heap allowance covers only native buffer helpers" {
     assert blood.link.vm_heap_covers(["std.rt.buf_free_sized", "std.rt.buf_copy_val_aligned", "std.rt.buf_flush"])
     assert !blood.link.vm_heap_covers(["std.rt.buf_flush", "unknown"])
 }
+
+test "Lifeblood typed images retain predicates and reject open locals" {
+    let source = "$LIVE_HEADER\nbool enabled true\ncode q quote { it < 3u64 }\npred q\nend\n"
+    let image = live_decode(source)?
+    assert image.boolean && image.code
+    assert live_encode(image) == source
+    let old = live_decode("$LIVE_V2\ncode n quote { 2u64 }\ntree n\nend\n")?
+    assert old.code && !old.boolean
+    for row in ["bool b 1", "code q quote { let n = n; n }", "code q quote { let n = 1; y }"] {
+        assert (try live_decode("$LIVE_HEADER\n$row\nend\n")).ok() is .None
+    }
+}

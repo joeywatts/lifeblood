@@ -70,3 +70,18 @@ test "Lifeblood templates validate the persisted constructor graph" {
     assert blood.link.vm_heap_covers(["std.rt.str_clone_val", "std.rt.str_free_val", "std.rt.str_equal", "std.rt.str_join"])
     assert !blood.link.vm_heap_covers(["std.rt.str_equal", "std.rt.print_str"])
 }
+
+test "Lifeblood arena snapshot uses the compiler operator spelling and escapes source" {
+    let (kind, op) = arena_kind(.Binary { lhs: std.meta.Expr { id: 1 }, rhs: std.meta.Expr { id: 2 }, op: .Le }, "x <= 2")
+    assert kind == "Binary"
+    assert op == "<="
+    let source = "\"example\""
+    let a = LiveArena { root: 0, nodes: [
+        LiveNode { tag: "Tuple", parent: 3, children: [1, 2] },
+        LiveNode { tag: "Literal", detail: source.clone(), text: source.clone(), parent: 0 },
+        LiveNode { tag: "Param", detail: "x", ty: "str", parent: 0 },
+    ] }
+    let lookup = arena_lookup(a)?
+    assert lookup.contains("next: 2")
+    assert (try blood.parse(lookup)).ok() is .Some(_)
+}

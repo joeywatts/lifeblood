@@ -1,0 +1,25 @@
+struct Movie { title: str, minutes: u64 }
+let film: Code<Movie> = quote { Movie { title: "Moon", minutes: 98 } }
+fn titleType(a: Arena) -> str { a.node(a.root).ty.clone() }
+:query titleType(film)
+fn trim(a: Arena, n: Node) -> Edit { match n.kind { .Literal("98") => if n.ty == "u64" { .Number(90) } else { .Keep }, _ => .Keep } }
+:rewrite shortFilm = trim(film)
+let ok: Code<bool> = quote { $film.minutes < 98 }
+fn inclusive(a: Arena, n: Node) -> Edit { match n.kind { .Binary("<") => .Operator("<="), _ => .Keep } }
+:rewrite relaxed = inclusive(ok)
+fn calc(x: u64) -> u64 { let tmp = x + 3; tmp * 2 }
+fn raiseByTwo(a: Arena, n: Node) -> Edit { match n.kind { .Literal("3") => .Replace("5"), _ => .Keep } }
+:rewrite revised = raiseByTwo(calc)
+let price: Code<u64> = quote { 40 + 2 * 1 }
+fn simplify(a: Arena, n: Node) -> Edit { match n.kind { .Binary("*") => if a.child(n, 1).text == "1" { .Use(n.first) } else { .Keep }, _ => .Keep } }
+:rewrite simple = simplify(price)
+eval(simple)
+:tree calc
+:tree ok
+eval(film).minutes
+eval(shortFilm).minutes
+eval(ok)
+eval(relaxed)
+calc(16)
+revised(16)
+:save arena.image

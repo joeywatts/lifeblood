@@ -7,16 +7,22 @@ pub struct LiveChange {
     pub text: str
 }
 
+@derive(Eq, Copy)
+pub enum LiveAction { Tree, Inspect, Rewrite, Parse, Install, Bind, Rename }
+
 @derive(Eq)
 pub struct LiveRequest {
+    pub action: LiveAction = .Tree
     pub family: u64
     pub term: str
     pub rewrite: bool
     pub changes: Vec<LiveChange>
 }
 
+priv enum LiveHook { Tree(u64), Reflect }
+
 priv struct LiveBridge {
-    priv calls: Vec<Option<u64>> = []
+    priv calls: Vec<Option<LiveHook>> = []
     priv known: Vec<LiveRequest> = []
     priv slot: u64 = 0
     priv suspended: Vec<LiveStack> = []
@@ -26,22 +32,39 @@ priv struct LiveBridge {
 /// Only an explicitly enabled live program can issue compiler requests.
 pub fn LiveProgram.enable_requests(mut p: LiveProgram, known: Vec<LiveRequest>) {
     p.bridge.known = known.clone()
-    p.bridge.calls = Vec.filled(p.module.functions.len(), Option<u64>.None)
+    p.bridge.calls = Vec.filled(p.module.functions.len(), Option<LiveHook>.None)
     for n in p.module.names {
-        let suffix = std.text.strip_prefix(n.name, "app:live.lbDemand") ?? continue
-        let family = std.num.parse_u64(suffix) ?? continue
+        let hook = if n.name == "app:live.lbReflect" { LiveHook.Reflect } else {
+            let suffix = std.text.strip_prefix(n.name, "app:live.lbDemand") ?? continue
+            LiveHook.Tree(std.num.parse_u64(suffix) ?? continue)
+        }
         if n.def.to_u64() >= p.callees.len() { continue }
-        if p.callees[n.def.to_u64()] is .Some(i) { p.bridge.calls[i.to_u64()] = .Some(family) }
+        if p.callees[n.def.to_u64()] is .Some(i) { p.bridge.calls[i.to_u64()] = .Some(hook) }
     }
 }
 
 priv fn live_request_index(mut b: LiveBridge, m: compiler.BirModule, h: Heap, func: u32, vals: Vec<Val>) -> u64 fails { Gap } {
-    let family = b.calls[func.to_u64()] ?? fail Gap { what: "unregistered live call" }
+    let hook = b.calls[func.to_u64()] ?? fail Gap { what: "unregistered live call" }
     let params = m.functions[func.to_u64()].function.params
     if vals.len() != 3 || params.len() != 3 { fail Gap { what: "bad live call" } }
     let count = 0u64
-    let term = live_data(m, params[0].ty, h, vals[0], true, 0, mut count)?
-    let rewrite = scalar_bool(vals[1])?
+    let (action, family, term, rewrite) = match hook {
+        .Tree(i) => (LiveAction.Tree, i, live_data(m, params[0].ty, h, vals[0], true, 0, mut count)?, scalar_bool(vals[1])?)
+        .Reflect => {
+            let .Str { s, .. } = vals[0] else { fail Gap { what: "expected definition source" } }
+            if s.len > 32768 { fail Gap { what: "definition too large" } }
+            let op = match eval_bits(vals[1])? {
+                0 => LiveAction.Inspect
+                1 => LiveAction.Rewrite
+                2 => LiveAction.Parse
+                3 => LiveAction.Install
+                4 => LiveAction.Bind
+                5 => LiveAction.Rename
+                _ => fail Gap { what: "unknown definition operation" }
+            }
+            (op, 0u64, s.clone(), false)
+        }
+    }
     let changes: Vec<LiveChange> = []
     let cursor = vals[2].clone()
     let bytes = 0u64
@@ -55,8 +78,15 @@ priv fn live_request_index(mut b: LiveBridge, m: compiler.BirModule, h: Heap, fu
         changes.push(LiveChange { kind: edit.tree.clone(), text: edit.source.clone() })
         cursor = fields[1].clone()
     }
-    let request = LiveRequest { family, term, rewrite, changes }
-    for i in 0..b.known.len() { if b.known[i] == request { return i } }
+    let request = LiveRequest { action, family, term, rewrite, changes }
+    // An install is an ordered write. It also invalidates earlier reads.
+    if !(action is .Install) {
+        for j in 0..b.known.len() {
+            let i = b.known.len() - 1 - j
+            if b.known[i].action is .Install { break }
+            if b.known[i] == request { return i }
+        }
+    }
     b.pending = .Some(move request)
     0
 }
@@ -153,4 +183,24 @@ pub fn LiveProgram.resume_after(mut p: LiveProgram, old: LiveProgram, move yield
     p.enable_requests(known)
     eval_put(mut saved.run.f, saved.run.slot, .Bits(key))
     p.resume.push(move saved)
+}
+
+/// A revision may replace an idle function. Reject active frames and
+/// lifted callbacks whose code could change under an existing environment.
+pub fn LiveResult.check_replacement(y: LiveResult, p: LiveProgram, name: str) fails { Gap } {
+    if y.suspended.len() != 1 { fail Gap { what: "expected a suspended install" } }
+    let run = y.suspended[0].run
+    for row in p.module.names {
+        let label = compiler.symbol_wire_label(row.name) ?? ""
+        if label != name && row.name != "app:live.$name" { continue }
+        let i = eval_func_index(p.module, row.def) ?? continue
+        if run.f.func == i { fail Gap { what: "cannot replace active $name" } }
+        for saved in run.stack {
+            if saved.caller.func == i { fail Gap { what: "cannot replace active $name" } }
+        }
+        let sym = bc_symbol_of(p.module, i) ?? fail Gap { what: "missing target symbol" }
+        for r in p.module.refs {
+            if r is .Closure { parent, .. } && parent == sym { fail Gap { what: "cannot replace lifted code in $name" } }
+        }
+    }
 }

@@ -1,6 +1,6 @@
-# Running Lifeblood M11
+# Running Lifeblood M12
 
-See [effectful calls](effects.md), [runtime signatures](signatures.md), [typed lookup](references.md), [first-class definitions](definitions.md), [resumable compiler calls](resume.md), [guest reflection and headless execution](replay.md), [typed arenas](arena.md), [general templates](templates.md), [typed quotes and patterns](typed.md) and [expressions and macros](expressions.md) for the new session commands and examples.
+See [first-class handles](handles.md), [effectful calls](effects.md), [runtime signatures](signatures.md), [typed lookup](references.md), [first-class definitions](definitions.md), [resumable compiler calls](resume.md), [guest reflection and headless execution](replay.md), [typed arenas](arena.md), [general templates](templates.md), [typed quotes and patterns](typed.md) and [expressions and macros](expressions.md) for the new session commands and examples.
 
 Use a trusted Linux checkout, Blood 0.0.23 and Clang 19. From the repository root, run these commands in sequence. Two concurrent builds in one checkout can supersede one another.
 
@@ -13,6 +13,10 @@ blood build --dev lifeblood_check.main -o /tmp/lifeblood-check
 ```
 
 Run `/tmp/lifeblood` for interactive input. It prints `ready` once and reads one command per line. EOF or `:quit` ends the session. Use `:stats` to toggle counters on subsequent replies. The VM budget is 100,000 steps per evaluation, shared across suspensions. The resumes counter counts compiler answers delivered to suspended calls.
+
+## Resolve a handle without a prototype
+
+Run `/tmp/lifeblood run docs/lifeblood/handles.image` for 42. The [handle guide](handles.md) covers fallible lookup, provider substitution and saving handles across restarts.
 
 ## Invoke a function with effects
 

@@ -1,0 +1,36 @@
+/// Keep the executable, index and lazy bytecode together. No heap survives a run.
+/// Uses the private VM interface in eval/interp.blood, MIT.
+namespace blood.eval
+
+pub struct LiveProgram {
+    priv module: compiler.BirModule
+    priv callees: Vec<Option<u32>>
+    priv bc: ByteCode
+}
+
+/// Prepare the entry and retain its lazy bytecode between evaluations.
+pub fn live_program(move m: compiler.BirModule) -> LiveProgram {
+    let callees = eval_callees(m)
+    let bc = bc_new(m)
+    LiveProgram { module: move m, callees, bc }
+}
+
+/// Execute the numeric entry on a fresh heap and report new words and steps.
+pub fn live_value(mut p: LiveProgram) -> (u64, u64, u64) fails { Gap, Trap } {
+    let entry = p.module.entry
+    live_invoke(mut p, entry, [])?
+}
+
+priv fn live_invoke(mut p: LiveProgram, entry: u32, args: Vec<Val>) -> (u64, u64, u64) fails { Gap, Trap } {
+    let h = heap_new()
+    let budget = Budget { max_steps: 100000 }
+    heap_copies_bound(mut h, budget)
+    let clk = eval_clock(p.module, budget, .None, Reach {})
+    let cap = TraceCapture {}
+    let cov = EdgeCoverage {}
+    let deadline = NoDeadline {}
+    let before = p.bc.words.len()
+    let result = eval_run_loop(p.module, p.callees, entry, args, mut h,
+        meta_hosts_empty(), mut cap, mut p.bc, mut clk, mut cov, mut deadline, FIBER_SEED)?
+    (eval_bits(result.value)?, p.bc.words.len() - before, result.steps)
+}

@@ -1,0 +1,151 @@
+/// One checked calculation. The compiler cache may advance further than the
+/// visible revision, which changes only after all fallible work succeeds.
+namespace blood.drive
+
+priv struct LiveMetrics {
+    priv checks: u64 = 0
+    priv hits: u64 = 0
+    priv edits: u64 = 0
+    priv query_ns: u64 = 0
+    priv words: u64 = 0
+    priv steps: u64 = 0
+}
+
+priv struct LiveImage {
+    priv functions: Vec<std.text.Pair> = []
+    priv values: Vec<std.text.Pair> = []
+    priv body: str = ""
+}
+
+priv struct LiveSession {
+    priv image: LiveImage = LiveImage {}
+    priv state: blood.query.ResidentState
+    priv dir: str
+    priv last: Vec<blood.eval.LiveProgram> = []
+    priv verbose: bool = false
+}
+
+priv fn live_error(what: str) -> blood.eval.Gap {
+    blood.eval.Gap { what: what.clone() }
+}
+
+priv fn live_put(mut items: Vec<std.text.Pair>, name: str, value: str) fails { blood.eval.Gap } {
+    if name == "cell" || !blood.derive_out_ident_ok(name) { fail live_error("invalid or reserved name") }
+    for i in 0..items.len() {
+        if items[i].before == name {
+            items[i].after = value.clone()
+            return
+        }
+    }
+    if items.len() >= 256 { fail live_error("image entry limit") }
+    items.push(std.text.Pair { before: name.clone(), after: value.clone() })
+}
+
+priv fn live_function(mut image: LiveImage, line: str) -> str fails { blood.eval.Gap } {
+    let parsed = blood.parse(line) ?? fail live_error("expected a function")
+    if parsed.items.len() != 1 || !(parsed.items[0].kind is .Fn { needs_row: .None, fails_row: .None, .. }) {
+        fail live_error("expected one pure function")
+    }
+    let name = parsed.items[0].name.clone()
+    live_put(mut image.functions, name, line)?
+    move name
+}
+
+priv fn live_expression(line: str) fails { blood.eval.Gap } {
+    let tokens = blood.parse_lex(line) ?? fail live_error("invalid token")
+    let cursor = blood.ParseCursor { tokens: move tokens, pos: 0 }
+    let tree = blood.new_surface()
+    let _ = blood.parse_expr(mut cursor, mut tree) ?? fail live_error("expected expression")
+    if !(blood.peek_kind(cursor) is blood.Tok.End) { fail live_error("expected one expression") }
+}
+
+priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetrics) -> blood.eval.LiveProgram
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
+    let text = "namespace live\n"
+    for item in image.functions { text = "$text${item.after}\n" }
+    text = "${text}fn cell() -> u64 {\n"
+    for item in image.values { text = "${text}let ${item.before} = ${item.after}u64\n" }
+    let body = if image.body == "" { "0u64" } else { image.body.clone() }
+    text = "$text($body\n)\n}\n"
+    if text.len > 1048576 { fail live_error("session too large") }
+    let m = try { live_compile(mut s.state, s.dir, text, mut stats)? } catch {
+        blood.eval.Gap { what } => fail live_error(what)
+        _ => fail live_error("compiler store or link failure")
+    }
+    blood.eval.live_program(move m)
+}
+
+priv fn live_execute(mut p: blood.eval.LiveProgram, mut stats: LiveMetrics) -> u64 fails { blood.eval.Gap, blood.eval.Trap } {
+    let (n, words, steps) = blood.eval.live_value(mut p)?
+    stats.words = words
+    stats.steps = steps
+    n
+}
+
+priv fn live_submit(mut s: LiveSession, line: str, mut stats: LiveMetrics) -> str
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.eval.Trap } {
+    if line == ":run" {
+        if s.image.body == "" { fail live_error("no calculation") }
+        let n = live_execute(mut s.last[0], mut stats)?
+        return "=> $n"
+    }
+    let draft = s.image.clone()
+    if line.starts_with("fn ") {
+        let name = live_function(mut draft, line)?
+        let p = live_prepare(mut s, draft, mut stats)?
+        s.last = [move p]
+        s.image = move draft
+        return "defined $name"
+    }
+    let key = ""
+    if line.starts_with("let ") {
+        let pair = std.text.split_once(line[4..line.len], "=") ?? fail live_error("expected =")
+        key = pair.before.trim()
+        if key == "" { fail live_error("expected name") }
+        draft.body = pair.after.trim()
+    } else { draft.body = line.clone() }
+    live_expression(draft.body)?
+    let p = live_prepare(mut s, draft, mut stats)?
+    let n = live_execute(mut p, mut stats)?
+    if key != "" {
+        live_put(mut draft.values, key, "$n")?
+        draft.body = key.clone()
+        p = live_prepare(mut s, draft, mut stats)?
+    }
+    s.last = [move p]
+    s.image = move draft
+    "=> $n"
+}
+
+/// Run a local, pure numeric session using the upstream compiler and VM.
+pub fn lifeblood() -> u8 {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } {
+        try {
+            let dir = std.os.temp_dir("/tmp", "lifeblood")?
+            defer { let _ = (try std.os.remove_all(dir)).ok() }
+            let cuts = blood.store_v2.Cuts {}
+            std.sys.Fs.make_dir_all("$dir/cache")?
+            blood.store_v2.initialize("$dir/store", blood.query.IMAGE_WRITER, blood.query.IMAGE_BRANCH, mut cuts)?
+            let s = LiveSession { dir: dir.clone(), state: blood.query.ResidentState.new() }
+            defer s.state.close()
+            let reader = std.io.StdinLineReader.new(std.io.Options.bounded(8192))
+            std.os.print("ready\n")?
+            while true {
+                let .Some(raw) = reader.next_line()? else { break }
+                let line = raw.trim()
+                if line == ":quit" { break }
+                if line == ":stats" { s.verbose = !s.verbose; std.os.print("stats ${s.verbose}\n")?; continue }
+                let m = LiveMetrics {}
+                let reply = try { live_submit(mut s, line, mut m)? } catch {
+                    blood.eval.Gap { what } => "error $what"
+                    blood.eval.Trap { .. } => "trap"
+                }
+                if s.verbose {
+                    std.os.print("edits=${m.edits} checks=${m.checks} sessions=${m.hits} query_ns=${m.query_ns} words=${m.words} steps=${m.steps} ")?
+                }
+                std.os.print("$reply\n")?
+            }
+            0u8
+        } catch { _ => 1u8 }
+    }
+}

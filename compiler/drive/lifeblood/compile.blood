@@ -1,0 +1,87 @@
+/// Prepare a checked in-memory cell using a private, session-local store.
+namespace blood.drive
+
+priv fn live_request(cache: str) -> blood.query.QueryRequest {
+    let fence = blood.store_v2.Store.new(7, "lifeblood").fence()
+    let d = blood_core.DomainDigest { space: blood_core.CacheSpace { toolchain: fence.exact, format: blood_core.CACHE_FORMAT }, policy: fence.scope }
+    blood.query.QueryRequest {
+        cache_dir: cache.clone(), mode: .Incremental, index: .BranchGreen, copy_answers: false,
+        domains: blood.query.StageDomains { expand: d, contract: d, check: d, access: d, emit: d, bake: d, instance: d, link: d, tests: d }
+        ban: blood.query.BanFence { space: d.space, state: .Clean, epoch: 1 }, scope: .Workspace([])
+    }
+}
+
+// Adapted from upstream drive/defer_e2e_tests.blood, MIT. Only link in memory.
+priv fn live_link(prog: blood.query.ClosedBundle) -> compiler.BirModule fails { blood.eval.Gap } {
+    let units: Vec<blood.link.LinkUnit> = [cu.unit.clone() for cu in prog.units]
+    let consts: Vec<blood.Baked> = [c.baked.clone() for c in prog.consts]
+    let rt: Vec<blood.link.RtBinding> = [blood.link.RtBinding { name: r.name.clone(), id: prog.units[r.unit_index].content } for r in prog.runtime]
+    let entry = match prog.entry { blood.query.BundleEntry.Main { entry_unit, .. } => prog.units[entry_unit].unit.id, _ => fail blood.eval.Gap { what: "program must have a function entry" } }
+    try {
+        blood.link.link_bir_named(units, prog.sigs, consts, [], rt, prog.target, compiler.EntryAbi.Report, Option.Some(entry), blood.link.LinearPolicy.AllowWithProof, blood.link.UnitFaults.Refuse)?.wire.module
+    } catch {
+        compiler.BodyGap { reason } => fail blood.eval.Gap { what: reason }
+        _ => fail blood.eval.Gap { what: "BIR link refused" }
+    }
+}
+
+priv fn live_compile(mut state: blood.query.ResidentState, dir: str, text: str, mut metrics: LiveMetrics) -> compiler.BirModule needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.store_v2.DiskFault, std.sys.IoError, blood.query.QueryFault } {
+    let path = "$dir/store"
+    let owner = match state.take_session(path) {
+        .Some(o) => move o
+        .None => blood.store_v2.recover_tip(path)?
+    }
+    let app = blood.PkgMeta {
+        id: blood.PackageId.of_root("src"), trust: .User, allow_ffi: false, is_root: true,
+        is_external: false, caps: 0, test_caps: 0, root: "src", entry: ""
+    }
+    let names = Map.new<blood.PackageId, str>()
+    names.insert(app.id, "app")
+    let unit = blood.ingest.SourceUnit { path: "src/live.blood", batch: "app", text: text.clone() }
+    let delta = blood.ingest.IngestDelta { pkgs: [app.clone()], ops: [.Upsert { unit }] }
+    let registry: Vec<V2Decl> = []
+    let sites = ImportSites {}
+    let edits = try {
+        import_query_edits(mut owner, QueryStd {}, delta, .WhenClean, [], 1, names, mut registry, mut sites)?
+    } catch {
+        _ => {
+            let _ = state.put_session(move owner)
+            fail blood.eval.Gap { what: "parse or resolution" }
+        }
+    }
+    let changed = edits.len()
+    let _ = blood.query.ingest_k2(mut owner, move edits)?
+    let id: Option<blood_core.DefId> = .None
+    for row in owner.admit_catalog()? {
+        if blood.ingest.vis_label(row.name.label) == "cell" { id = .Some(row.id) }
+    }
+    let entry = id ?? fail blood.eval.Gap { what: "no cell" }
+    let prod = blood.query.member_product(entry, .Link)
+    let req = live_request("$dir/cache")
+    req.scope = .Workspace([prod])
+    let target = qv2_runtime(mut owner, registry, blood.query.CloseTarget { triple: blood.drive_core.host_target_triple() })
+    req.parameters.insert(blood.query.close_target_key(), blood_core.packed(target))
+    req.parameters.insert(blood.query.pkg_meta_key("app"), blood_core.packed(app))
+    let staged = std.rt.monotonic_ns()
+    let cs = blood.query.QuerySession.check_resident(mut state, move owner, req)?
+    let checked = std.rt.monotonic_ns()
+    let stats = state.stats()
+    metrics.checks = cs.result.stats.checks
+    metrics.hits = stats.session_hits
+    metrics.query_ns = checked-staged
+    metrics.edits = changed
+    if !cs.is_clean() {
+        let reason = "type or closure error"
+        for issue in blood.query.reported_issues(cs.result.issues.view_of()) {
+            if (try blood_core.unpacked<blood.drive_core.Fault>(issue.fault.view_of())).ok() is .Some(f) {
+                reason = blood.drive_core.render_why_human(f.why)
+                break
+            }
+        }
+        blood.query.QuerySession.into_resident(move cs, mut state)
+        fail blood.eval.Gap { what: reason }
+    }
+    let bundle = cs.closed(prod)?
+    blood.query.QuerySession.into_resident(move cs, mut state)
+    live_link(bundle)?
+}

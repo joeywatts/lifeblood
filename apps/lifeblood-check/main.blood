@@ -34,6 +34,16 @@ priv fn fixture(mut child: std.sys.IoChild, script: str) fails { std.sys.IoError
         "defined adjust", "=> 44", "error", "=> 44", "=> 42", "trap", "=> 42", "=> 42"]
     if lines.len() != replies.len() { fail std.sys.io(.Invalid, "fixture length") }
     for i in 0..lines.len() { expect(mut child, lines[i], replies[i])? }
+    expect(mut child, "fn adjust(", "error")?
+    expect(mut child, ":run", "=> 42")?
+    expect(mut child, "fn adjust(x: u64) -> u64 { x + 5 }", "defined adjust")?
+    expect(mut child, "total(19)", "=> 48")?
+    expect(mut child, "fn adjust() -> u64 { 1 }", "error")?
+    expect(mut child, ":run", "=> 48")?
+    expect(mut child, "fn adjust(x: u64) -> u64 { x + 3 }", "defined adjust")?
+    expect(mut child, ":run", "=> 44")?
+    expect(mut child, "fn unused() -> u64 { false }", "error")?
+    expect(mut child, "total(19)", "=> 44")?
 }
 
 pub fn main() -> u8 {

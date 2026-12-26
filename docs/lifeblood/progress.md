@@ -7,3 +7,9 @@ Local work on lifeblood/m1. Starting commit e91bd4df. Each entry names its paren
 - Ran `blood load --stage-only .` and `blood build --dev lifeblood_check.main -o /tmp/lifeblood-check`.
 - Ran `/tmp/lifeblood-check "$(cat /tmp/lb-probe-path)/worker"` against the experimental overlay. Failed as intended on the first definition. The prototype automatically evaluated the previous expression and returned zero. M1 requires an acknowledgement without execution. The full old transcript also traps twice after a bad binding.
 - Next implement a checked, transactional session and run the fixture through it.
+
+## Resident session and recovery · from 4a85de08
+
+- Built with `blood build --dev lifeblood_check.main -o /tmp/lifeblood-check` and `blood build --dev blood.drive.lifeblood -o /tmp/lifeblood`. Run serially. Concurrent builds in one checkout superseded a compiler store owner.
+- Ran `/tmp/lifeblood < docs/lifeblood/session.live` and `/tmp/lifeblood-check /tmp/lifeblood`. PASS. Trap then 42 then 42. Rejected syntax, incompatible arity, unused ill-typed function and boolean return. Later valid edits succeeded.
+- Next persist the logical state, test two clean restarts and inject storage failures.

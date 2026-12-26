@@ -89,6 +89,17 @@ priv fn live_submit(mut s: LiveSession, line: str, mut stats: LiveMetrics) -> st
         let n = live_execute(mut s.last[0], mut stats)?
         return "=> $n"
     }
+    if line.starts_with(":save ") {
+        live_save(s.image, line[6..line.len].trim())?
+        return "saved"
+    }
+    if line.starts_with(":open ") {
+        let image = live_read(line[6..line.len].trim())?
+        let checked = live_prepare(mut s, image, mut stats)?
+        s.last = [move checked]
+        s.image = move image
+        return "opened"
+    }
     let draft = s.image.clone()
     if line.starts_with("fn ") {
         let name = live_function(mut draft, line)?

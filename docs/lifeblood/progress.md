@@ -13,3 +13,9 @@ Local work on lifeblood/m1. Starting commit e91bd4df. Each entry names its paren
 - Built with `blood build --dev lifeblood_check.main -o /tmp/lifeblood-check` and `blood build --dev blood.drive.lifeblood -o /tmp/lifeblood`. Run serially. Concurrent builds in one checkout superseded a compiler store owner.
 - Ran `/tmp/lifeblood < docs/lifeblood/session.live` and `/tmp/lifeblood-check /tmp/lifeblood`. PASS. Trap then 42 then 42. Rejected syntax, incompatible arity, unused ill-typed function and boolean return. Later valid edits succeeded.
 - Next persist the logical state, test two clean restarts and inject storage failures.
+
+## Images and restarts · from 5de035e6
+
+- Ran `blood test compiler/drive/lifeblood/image_tests.blood`. Both tests passed, including a simulated full disk during replacement.
+- Rebuilt both executables with the commands above and ran `/tmp/lifeblood-check /tmp/lifeblood`. PASS across three workers. Verified a truncated file, unknown version and type-invalid definitions leave the prior session runnable. Replayed the two-process guide and saw 44, 42, 46, 42.
+- Added a benchmark mode using the standard clock service in the external checker. Next measure 1,000 edits and run the finish gates.

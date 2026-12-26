@@ -1,0 +1,71 @@
+/// Measure full process round trips. Check every numerical result, including
+/// reruns. Execution counters distinguish actual VM work from result caching.
+namespace lifeblood_check
+
+priv fn field(line: str, key: str) -> u64 fails { std.sys.IoError } {
+    let part = std.text.split_once(line, "$key=") ?? fail std.sys.io(.Invalid, line)
+    let word = std.text.split_once(part.after, " ") ?? fail std.sys.io(.Invalid, line)
+    std.num.parse_u64(word.before) ?? fail std.sys.io(.Invalid, line)
+}
+
+priv fn sample(mut c: std.sys.IoChild, command: str, want: str, mut times: Vec<u64>) -> str needs { std.sys.Clock } fails { std.sys.IoError } {
+    let start = std.sys.Clock.now()
+    let reply = ask(mut c, command)?
+    times.push(std.sys.Clock.now() - start)
+    if !reply.ends_with(" $want") { fail std.sys.io(.Invalid, "$command returned $reply") }
+    move reply
+}
+
+priv fn report(label: str, mut times: Vec<u64>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    times.sort()
+    let n = times.len()
+    std.sys.Stdio.write_out("$label n=$n median_ns=${times[(n-1)/2]} p95_ns=${times[(95*n-1)/100]}\n")?
+}
+
+priv fn memory(c: std.sys.IoChild, count: u64) needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    let status = std.sys.Fs.read_text("/proc/${c.pid()}/status") ?? return
+    for row in std.text.lines(status) {
+        if row.starts_with("VmRSS:") { std.sys.Stdio.write_out("edits=$count $row\n")? }
+    }
+}
+
+priv fn measure(mut c: std.sys.IoChild) needs { std.sys.Clock, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    expect(mut c, "fn adjust(x: u64) -> u64 { x }", "defined adjust")?
+    expect(mut c, "fn total(x: u64) -> u64 { adjust(x) * 2 }", "defined total")?
+    expect(mut c, "fn unrelated() -> u64 { 123 }", "defined unrelated")?
+    expect(mut c, "total(19)", "=> 38")?
+    expect(mut c, ":stats", "stats true")?
+    let edits: Vec<u64> = []
+    let reruns: Vec<u64> = []
+    let repeat: Vec<u64> = []
+    let saves: Vec<u64> = []
+    let opens: Vec<u64> = []
+    memory(c, 0)?
+    for k in 1u64..1001u64 {
+        let command = "fn adjust(x: u64) -> u64 { x + $k }"
+        let edit = sample(mut c, command, "defined adjust", mut edits)?
+        if field(edit, "checks")? != 1 || field(edit, "steps")? != 0 { fail std.sys.io(.Invalid, edit) }
+        let want = "=> ${(19+k)*2}"
+        let first = ask(mut c, ":run")?
+        if !first.ends_with(" $want") || field(first, "steps")? == 0 { fail std.sys.io(.Invalid, first) }
+        let warm = sample(mut c, ":run", want, mut reruns)?
+        if field(warm, "words")? != 0 || field(warm, "steps")? == 0 { fail std.sys.io(.Invalid, warm) }
+        if k % 10 == 0 {
+            let same = sample(mut c, "total(19)", want, mut repeat)?
+            if field(same, "checks")? != 0 { fail std.sys.io(.Invalid, same) }
+        }
+        if k == 10 || k == 100 || k == 500 || k == 1000 { memory(c, k)? }
+    }
+    for _i in 0..20 {
+        let _ = sample(mut c, ":save sample", "saved", mut saves)?
+        let _ = sample(mut c, ":open sample", "opened", mut opens)?
+        let reply = ask(mut c, ":run")?
+        if !reply.ends_with(" => 2038") { fail std.sys.io(.Invalid, reply) }
+    }
+    report("edit", mut edits)?
+    report("rerun", mut reruns)?
+    report("identical", mut repeat)?
+    report("save", mut saves)?
+    report("open", mut opens)?
+    std.sys.Stdio.write_out("PASS checks/edit=1 checks/identical=0 warm_words=0 warm_steps>0\n")?
+}

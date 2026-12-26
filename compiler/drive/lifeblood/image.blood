@@ -1,0 +1,49 @@
+/// Trusted local images. Canonical encoding rejects duplicate records, trailing
+/// data and ambiguous numbers. No stored text is run during open.
+namespace blood.drive
+
+priv const LIVE_HEADER: str = "lifeblood 1 blood-u64-v1"
+priv const LIVE_LIMIT: u64 = 1048576
+
+priv fn live_encode(image: LiveImage) -> str {
+    let out = "$LIVE_HEADER\n"
+    for f in image.functions { out = "$out${f.after}\n" }
+    for v in image.values { out = "${out}val ${v.before} ${v.after}\n" }
+    if image.body != "" { out = "${out}expr ${image.body}\n" }
+    "${out}end\n"
+}
+
+priv fn live_decode(source: str) -> LiveImage fails { blood.eval.Gap } {
+    if source.len > LIVE_LIMIT || !source.ends_with("\nend\n") { fail live_error("incomplete or oversized image") }
+    let image = LiveImage {}
+    let lines = std.text.lines(source)
+    if lines.len() < 2 || lines.len() > 515 || lines[0] != LIVE_HEADER { fail live_error("incompatible image") }
+    for i in 1..(lines.len()-1) {
+        let row = lines[i]
+        if row.len > 8200 { fail live_error("record too long") }
+        if row.starts_with("fn ") {
+            let _ = live_function(mut image, row)?
+        } else if row.starts_with("val ") {
+            let pair = std.text.split_once(row[4..row.len], " ") ?? fail live_error("invalid value record")
+            let n = std.num.parse_u64(pair.after) ?? fail live_error("invalid value")
+            live_put(mut image.values, pair.before, "$n")?
+        } else if row.starts_with("expr ") {
+            image.body = row[5..row.len].clone()
+            live_expression(image.body)?
+        } else { fail live_error("unknown record") }
+    }
+    if live_encode(image) != source { fail live_error("noncanonical image") }
+    move image
+}
+
+priv fn live_save(image: LiveImage, path: str) needs { std.sys.Fs } fails { blood.eval.Gap } {
+    let data = live_encode(image)
+    if data.len > LIVE_LIMIT { fail live_error("image too large") }
+    std.sys.Fs.write_atomic(path, data) ?? fail live_error("cannot save image")
+}
+
+priv fn live_read(path: str) -> LiveImage needs { std.sys.Fs } fails { blood.eval.Gap } {
+    let bytes = std.sys.Fs.read_regular_bounded(path, LIVE_LIMIT) ?? fail live_error("cannot read image")
+    let text = std.bytes.Bytes.into_str(move bytes) ?? fail live_error("invalid UTF-8 image")
+    live_decode(text)?
+}

@@ -66,10 +66,10 @@ priv fn live_compile(mut state: blood.query.ResidentState, dir: str, text: str, 
     let cs = blood.query.QuerySession.check_resident(mut state, move owner, req)?
     let checked = std.rt.monotonic_ns()
     let stats = state.stats()
-    metrics.checks = cs.result.stats.checks
+    metrics.checks += cs.result.stats.checks
     metrics.hits = stats.session_hits
-    metrics.query_ns = checked-staged
-    metrics.edits = changed
+    metrics.query_ns += checked-staged
+    metrics.edits += changed
     if !cs.is_clean() {
         let reason = "type or closure error"
         for issue in blood.query.reported_issues(cs.result.issues.view_of()) {

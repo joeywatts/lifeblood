@@ -1,6 +1,6 @@
 # Lifeblood
 
-Proposed direction for the fork · [First milestone and handoff](milestone.md)
+Proposed direction for the fork · [First milestone and handoff](milestone.md) · [Build and run](running.md) · [Progress](progress.md)
 
 Lifeblood explores a live, image-based Blood environment. Keep the compiler running. Edit a definition while its callers exist. Inspect the result, recover from a bad edit, close the process and come back to the same work. Preserve Blood's checking, ownership and effect rules throughout.
 

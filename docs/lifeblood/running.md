@@ -1,0 +1,71 @@
+# Running Lifeblood M1
+
+Use a trusted Linux checkout, Blood 0.0.23 and Clang 19. From the repository root, run these commands in sequence. Two concurrent builds in one checkout can supersede one another.
+
+```sh
+blood load --stage-only .
+blood build --dev blood.drive.lifeblood -o /tmp/lifeblood
+blood build --dev lifeblood_check.main -o /tmp/lifeblood-check
+/tmp/lifeblood-check /tmp/lifeblood
+/tmp/lifeblood-check /tmp/lifeblood bench
+```
+
+Run `/tmp/lifeblood` for interactive input. It prints `ready` once and reads one command per line. EOF or `:quit` ends the session. Use `:stats` to toggle counters on subsequent replies. The initial VM budget is 100,000 steps per evaluation.
+
+## Save a value and a calculation
+
+```sh
+demo=$(mktemp -d)
+cd "$demo"
+/tmp/lifeblood <<'FIRST'
+fn adjust(x: u64) -> u64 { x + 2 }
+fn total(x: u64) -> u64 { adjust(x) * 2 }
+let saved = total(19)
+total(19)
+fn adjust(x: u64) -> u64 { x + 3 }
+:save work
+FIRST
+
+/tmp/lifeblood <<'SECOND'
+:open work
+:run
+saved
+fn adjust(x: u64) -> u64 { x + 4 }
+total(19)
+saved
+SECOND
+```
+
+The second worker prints 44, 42, 46 and 42 among the acknowledgements. Each process initializes a fresh compiler store. Try reading the file `work` between invocations. The stored number has lost its initializer, while the calculation still names total.
+
+## Session semantics
+
+- Write a single pure `fn` definition on one line. Replacing a function rechecks the workspace and prepares the current expression. Execution waits for an expression or `:run`. A newly defined function cannot close over a session value. Pass the value as an argument.
+- Enter a Blood expression whose result type is u64. On success it becomes the current calculation. A `let name = expression` evaluates once and makes the snapshot name the current calculation. A later rebind sees the previous value on its right-hand side. The wrapper name `cell` is reserved.
+- `:run` executes the prepared calculation with a fresh heap. Syntax errors, type errors and failed evaluations leave the published program and values intact. A new definition may make a valid calculation trap when explicitly run. The edit itself remains valid in that case.
+- `:save PATH` atomically replaces a local image through a temporary sibling. Use a private directory. There is no encryption or guarantee against power loss. `:open PATH` replaces the whole session after parsing, checking and preparing the candidate. File paths are literal, relative to the process working directory unless absolute.
+- Treat all programs and images as trusted. The numeric guest package has no FFI grants or standard library overlay. The step budget does not limit compiler time or memory. Use a separate isolation boundary for untrusted input.
+
+## Image format
+
+UTF-8 with LF endings. The first line is `lifeblood 1 blood-u64-v1`. The numeric version covers framing, and the last field identifies the guest dialect and value representation. Next come zero or more function sources, then zero or more `val NAME DECIMAL` records and at most one `expr SOURCE`. A final `end` line includes its newline. Names must be unique within each list. Loading verifies canonical spelling and checks the sources against the installed compiler. This format has no automatic migration or integrity check.
+
+M1 limits images to 1 MiB, 256 functions, 256 values and one calculation. Keep input lines below 8 KiB. A session carries no executable authority between processes. Live resources, arbitrary objects, native programs and macros remain outside M1.
+
+## Verify a change
+
+```sh
+blood test compiler/drive/lifeblood/image_tests.blood
+/tmp/lifeblood < docs/lifeblood/session.live
+/tmp/lifeblood-check /tmp/lifeblood
+```
+
+The Blood unit tests exercise the image reader and the standard simulated filesystem. The session fixture deliberately contains a type error and a division by zero. Look for one trap followed by two successful 42s. The check executable drives three workers through pipes, waits for each to exit, and uses a new working directory and compiler store for each. It checks both restart cycles and rejection of malformed or ill-typed files.
+
+## Code map
+
+- [Driver](../../compiler/drive/lifeblood/session.blood) handles commands, draft revisions and publication.
+- [Compiler bridge](../../compiler/drive/lifeblood/compile.blood) imports a synthetic source unit into the resident query session and links checked BIR in memory.
+- [VM](../../compiler/eval/live.blood) retains a prepared module, callee index and lazy bytecode. A rerun skips the compiler.
+- [Images](../../compiler/drive/lifeblood/image.blood) use the standard filesystem and the same parsing and preparation paths as interactive input.
+- [Integration checks](../../apps/lifeblood-check/main.blood) and [measurements](../../apps/lifeblood-check/bench.blood) run out of process.

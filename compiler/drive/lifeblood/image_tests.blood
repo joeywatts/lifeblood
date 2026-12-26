@@ -1,0 +1,26 @@
+namespace blood.drive
+
+test "Lifeblood rejects ambiguous, truncated or incompatible images" {
+    for text in ["", "$LIVE_HEADER\nend", "$LIVE_HEADER\nval x 1\nval x 2\nend\n",
+                 "$LIVE_HEADER\nval x 18446744073709551616\nend\n", "$LIVE_HEADER\nexpr 1\nexpr 2\nend\n",
+                 "$LIVE_HEADER\nval cell 0\nend\n", "lifeblood 2 blood-u64-v1\nend\n"] {
+        assert (try live_decode(text)).ok() is .None
+    }
+}
+
+test "Lifeblood simulated disk full leaves the previous image readable" {
+    provide { std.sim.SimDisk } {
+        let old = LiveImage { body: "42" }
+        provide { std.sys.SimFs } { live_save(old, "/work")? }
+        std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: live_encode(old).len })
+        provide { std.sys.SimFs } {
+            let result = try live_save(LiveImage { body: "10000" }, "/work")
+            assert result.ok() is .None
+        }
+        std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 0 })
+        provide { std.sys.SimFs } {
+            let restored = live_read("/work")?
+            assert restored.body == "42"
+        }
+    }
+}

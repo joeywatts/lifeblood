@@ -1,0 +1,10 @@
+:open demo.image
+:run
+eval(bill)
+fn fee(n: u64) -> u64 { n + 10 }
+eval(bill)
+eval(clean)
+twice!(20 + 1)
+first!(42, 1 / 0)
+at(square, 8)
+inspect(trim(quote { $piece * 1 }))

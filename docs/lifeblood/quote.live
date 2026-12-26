@@ -1,0 +1,19 @@
+let x = 20
+let piece = quote { x + 1 }
+let x = 100
+macro twice(e) = quote { $e + $e }
+let q = twice(piece)
+inspect(q)
+eval(q)
+macro first(a, b) = a.clone()
+first!(42, 1 / 0)
+fn trim(e: Expr) -> Expr { match e { .Mul(a, .Int(1)) => a.clone(), _ => e.clone() } }
+let clean = trim(quote { $q * 1 })
+fn fee(n: u64) -> u64 { n + 2 }
+expose fee
+let bill = quote { fee(40) }
+eval(bill)
+let square = quote { it * it }
+at(square, 7)
+inspect(bill)
+:save demo.image

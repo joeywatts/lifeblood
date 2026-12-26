@@ -31,3 +31,7 @@ Local work on lifeblood/m1. Starting commit e91bd4df. Each entry names its paren
 - Whole-workspace `blood check` and `blood lint` hit the 16 GiB cgroup limit (exit 137).
 - `BASE_REF=e91bd4df tools/kaizen-check --strict` passed. Added Copy to metrics and reported startup errors. Repeated `blood-dev ci ratchet-diff --base e91bd4df --ratchet lint --scope std --scope compiler --include-advice` passed with zero findings across five files.
 - Focused check and lint use BLOOD_JOBS=2 BLOOD_THREADS=2 and paths compiler/drive/lifeblood/ compiler/eval/live.blood apps/lifeblood-check/. Check /tmp/lb-targetcheck and /tmp/lb-targetlint before resuming. Rebuild after lint edits and run the expanded benchmark before release. [First run](measurements.md).
+
+## M2 · from ed296555
+
+M1 pushed to origin. Development continues on local lifeblood/m2. Build the checker in the isolated directory as above with output /tmp/lifeblood2-check. Running `/tmp/lifeblood2-check /tmp/lifeblood` against M1 fails at the first quotation as expected. The new tests exercise frozen captures, retained macros, loaded calls, transformations and repeated restoration across three workers. Next run against the new executable.

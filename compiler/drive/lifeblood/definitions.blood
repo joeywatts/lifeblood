@@ -1,0 +1,180 @@
+/// Guest definitions are source snapshots. Every operation validates the
+/// source independently, including snapshots constructed by guest code.
+namespace blood.drive
+
+priv const LIVE_DEFINITIONS: str = """
+struct Definition { name: str, source: str, arity: u64, result: str }
+struct Definitions { count: u64 }
+fn Definitions.contains(ds: Definitions, name: str) -> bool {
+    for i in 0..ds.count { if ds.at(i).name == name { return true } }
+    false
+}
+fn definition(name: str) -> Definition {
+    let ds = definitions()
+    for i in 0..ds.count {
+        let d = ds.at(i)
+        if d.name == name { return d }
+    }
+    ds.at(ds.count)
+}
+pub fn lbReflect(src: str, op: u64, changes: LbChanges) -> u64 {
+    let empty: [u64; 0] = []
+    empty[0]
+}
+fn new_definition(src: str) -> Definition { lbResult(lbReflect(src, 2, .End)) }
+fn Definition.arena(d: Definition) -> Arena { lbBody(lbReflect(d.source, 0, .End)) }
+fn Definition.rewrite(d: Definition, visit: fn(Arena, Node) -> Edit) -> Definition {
+    let a = d.arena()
+    let changes = lbCollect(a, visit)
+    if changes is .End { return d.clone() }
+    lbResult(lbReflect(d.source, 1, changes))
+}
+fn Definition.renamed(d: Definition, name: str) -> Definition {
+    lbResult(lbReflect(d.source, 5, .More(.Replace(name.clone()), .End)))
+}
+fn Definition.install(d: Definition) -> Definition { lbResult(lbReflect(d.source, 3, .End)) }
+fn Definition.call(d: Definition, x: u64) -> u64 { lbInvoke(lbReflect(d.source, 4, .End), x) }
+"""
+
+priv fn live_uses_definitions(text: str) -> bool {
+    if !text.contains("efinition") { return false }
+    let ts = blood.parse_lex(text) ?? return false
+    for t in ts {
+        if t.text == "definition" || t.text == "definitions" || t.text == "new_definition" ||
+           t.text == "Definition" || t.text == "Definitions" { return true }
+    }
+    false
+}
+
+priv fn definition_value(source: str, ops: Vec<str>) -> str fails { blood.eval.Gap } {
+    let src = live_lower(source, ops)?
+    let parsed = blood.parse(src) ?? fail live_error("invalid function")
+    if parsed.items.len() != 1 { fail live_error("expected one function") }
+    let item = parsed.items[0]
+    let .Fn { params, ret, needs_row: .None, fails_row: .None, .. } = item.kind else { fail live_error("expected pure function") }
+    let result = if ret is .Some(id) { live_slice(src, parsed.types[id.index()].span) } else { "()" }
+    "Definition { name: ${blood.print.quoted_item(item.name)}, source: ${blood.print.quoted_item(source)}, arity: ${params.len()}, result: ${blood.print.quoted_item(result)} }"
+}
+
+priv fn definition_methods(image: LiveImage, replies: Vec<LiveReply>) -> str fails { blood.eval.Gap } {
+    let entries = ""
+    let count = 0u64
+    for item in image.functions {
+        if !item.after.starts_with("fn ") || item.before == "lbArenaProbe" { continue }
+        let value = definition_value(item.after, image.ops)?
+        entries = "${entries}if i == $count { return $value }\n"
+        count += 1
+    }
+    let lookups = ""
+    let bodies = ""
+    let results = ""
+    let calls = ""
+    for j in 0..replies.len() {
+        let r = replies[j]
+        match r.request.action {
+            .Tree => continue
+            .Inspect => {
+                lookups = "$lookups${arena_lookup(r.arena, "lbLookup$j")?}\n"
+                lookups = "${lookups}fn lbSnapshot$j() -> Arena { Arena { root: ${r.arena.root}, size: ${r.arena.nodes.len()}, read: lbLookup$j } }\n"
+                bodies = "${bodies}if key == $j { return lbSnapshot$j() }\n"
+            }
+            .Bind => calls = "${calls}if key == $j { return ${r.term}(x) }\n"
+            _ => results = "${results}if key == $j { return ${r.term} }\n"
+        }
+    }
+    """
+$LIVE_DEFINITIONS
+$lookups
+fn definitions() -> Definitions { Definitions { count: $count } }
+fn Definitions.at(ds: Definitions, i: u64) -> Definition {
+    $entries
+    let empty: [Definition; 0] = []
+    empty[i].clone()
+}
+fn lbResult(key: u64) -> Definition {
+    $results
+    let empty: [Definition; 0] = []
+    empty[key].clone()
+}
+fn lbBody(key: u64) -> Arena {
+    $bodies
+    Arena { root: 0, size: 0, read: lbMissing }
+}
+fn lbInvoke(key: u64, x: u64) -> u64 {
+    $calls
+    let empty: [u64; 0] = []
+    empty[key]
+}
+"""
+}
+
+priv fn definition_header(source: str) -> Vec<str> fails { blood.eval.Gap } {
+    let tokens = blood.parse_lex(source) ?? fail live_error("invalid declaration")
+    let header: Vec<str> = []
+    for t in tokens {
+        if t.text == "{" { break }
+        header.push(t.text.clone())
+    }
+    if header.len() < 3 || header[0] != "fn" || header[2] != "(" { fail live_error("expected plain function") }
+    move header
+}
+
+priv fn definition_answer(mut s: LiveSession, mut image: LiveImage, replies: Vec<LiveReply>, request: blood.eval.LiveRequest,
+    program: blood.eval.LiveProgram, paused: blood.eval.LiveResult, mut stats: LiveMetrics) -> LiveReply
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
+    let src = request.term.clone()
+    if request.action is .Rewrite {
+        let found = false
+        for k in 0..replies.len() {
+            let prior = replies[replies.len()-1-k]
+            if prior.request.action is .Inspect && prior.request.term == request.term {
+                // The checked member can include a synthetic namespace prefix.
+                let edited = arena_apply(prior.arena, request.changes)?
+                let split = std.text.split_once(edited, "fn ") ?? fail live_error("missing function header")
+                src = "fn ${split.after.trim()}"
+                found = true
+                break
+            }
+        }
+        if !found { fail live_error("missing definition snapshot") }
+    }
+    if !src.starts_with("fn ") || src.contains("\n") || src.contains("\r") || src.trim() != src ||
+       src.len > 32768 { fail live_error("expected a single-line function") }
+    if request.action is .Rename {
+        if request.changes.len() != 1 || !blood.derive_out_ident_ok(request.changes[0].text) {
+            fail live_error("invalid function name")
+        }
+        let header = definition_header(src)?
+        let split = std.text.strip_prefix(src, "fn ${header[1]}") ?? fail live_error("expected fn name")
+        src = "fn ${request.changes[0].text}$split"
+    }
+    let candidate = image.clone()
+    let name = live_function(mut candidate, src)?
+    let term = definition_value(src, image.ops)?
+    if request.action is .Inspect {
+        let arena = arena_snapshot(mut s, candidate, name, mut stats)?
+        return LiveReply { request: request.clone(), arena }
+    }
+    if request.action is .Bind {
+        for item in image.functions {
+            if item.before == name && item.after == src { return LiveReply { request: request.clone(), term: name } }
+        }
+        fail live_error("call requires the installed revision")
+    }
+    if request.action is .Install {
+        let header = definition_header(src)?
+        if name.starts_with("lb") || name == "definitions" || name == "definition" || name == "new_definition" {
+            fail live_error("reserved definition name")
+        }
+        for item in image.functions {
+            if item.before != name || item.after == src { continue }
+            if definition_header(item.after)? != header { fail live_error("replacement changes function signature") }
+            paused.check_replacement(program, name)?
+        }
+        // The resolver checks this draft with the new answer before resuming.
+        image = move candidate
+    } else {
+        let _ = live_prepare(mut s, candidate, mut stats)?
+    }
+    LiveReply { request: request.clone(), term }
+}

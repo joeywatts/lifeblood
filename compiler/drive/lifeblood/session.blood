@@ -94,8 +94,10 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
         let body = if image.body == "" { "0u64" } else { live_lower(image.body, image.ops)? }
         text = "$text($body\n)\n}\n"
     }
-    let reflective = image.families.len() != 0 && live_uses_methods(text)
+    let definitions = live_uses_definitions(text)
+    let reflective = definitions || (image.families.len() != 0 && live_uses_methods(text))
     if reflective { text = "$text\n${live_methods(image, replies)?}\n" }
+    if definitions { text = "$text\n${definition_methods(image, replies)?}\n" }
     if text.contains("Arena") || text.contains("NodeKind") || text.contains("-> Edit") {
         text = "$text\n$LIVE_ARENA_GUEST\n"
     }
@@ -332,8 +334,8 @@ priv fn live_submit(mut s: LiveSession, input: str, mut stats: LiveMetrics) -> s
 }
 
 /// Evaluate the saved entry directly. No commands are parsed and no file is
-/// written, even if the running program creates additional code values.
-priv fn live_headless(mut s: LiveSession, path: str) -> str
+/// written unless an explicit output path requests the committed draft.
+priv fn live_headless(mut s: LiveSession, path: str, output: str) -> str
     needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.eval.Trap } {
     let image = live_read(path)?
     if image.body == "" { fail live_error("no saved calculation") }
@@ -341,6 +343,7 @@ priv fn live_headless(mut s: LiveSession, path: str) -> str
     let p = live_prepare(mut s, image, mut stats)?
     let first = live_execute(mut p, image, mut stats)?
     let result = live_resolve(mut s, mut p, mut image, mut stats, move first)?
+    if output != "" { live_save(image, output)? }
     result.tree.clone()
 }
 
@@ -357,11 +360,11 @@ pub fn lifeblood() -> u8 {
             defer s.state.close()
             let args = std.os.args()
             if args.len() != 0 {
-                if args.len() != 2 || args[0] != "run" {
-                    std.sys.Stdio.eprintln("usage: lifeblood [run IMAGE]")
+                if (args.len() != 2 && args.len() != 3) || args[0] != "run" {
+                    std.sys.Stdio.eprintln("usage: lifeblood [run IMAGE [OUTPUT]]")
                     return 2
                 }
-                let answer = try { live_headless(mut s, args[1])? } catch {
+                let answer = try { live_headless(mut s, args[1], if args.len() == 3 { args[2].clone() } else { "" })? } catch {
                     blood.eval.Gap { what } => { std.sys.Stdio.eprintln("error $what"); return 1 }
                     blood.eval.Trap { .. } => { std.sys.Stdio.eprintln("trap"); return 1 }
                 }

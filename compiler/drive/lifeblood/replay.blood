@@ -44,7 +44,7 @@ priv fn live_methods(image: LiveImage, replies: Vec<LiveReply>) -> str fails { b
         let writes = ""
         for j in 0..replies.len() {
             let r = replies[j]
-            if r.request.family != i { continue }
+            if !(r.request.action is .Tree) || r.request.family != i { continue }
             if r.request.rewrite {
                 writes = "${writes}if key == $j { return ${r.term} }\n"
             } else {
@@ -93,7 +93,7 @@ priv fn live_answer(mut s: LiveSession, mut image: LiveImage, replies: Vec<LiveR
     let head = "fn lbArenaProbe() -> ${image.families[i].ty} "
     if request.rewrite {
         for prior in replies {
-            if !prior.request.rewrite && prior.request.family == i && prior.request.term == request.term {
+            if prior.request.action is .Tree && !prior.request.rewrite && prior.request.family == i && prior.request.term == request.term {
                 let source = arena_apply(prior.arena, request.changes)?
                 let split = std.text.split_once(source, head) ?? fail live_error("missing quote wrapper")
                 let body = split.after.trim()
@@ -117,9 +117,18 @@ priv fn live_resolve(mut s: LiveSession, mut p: blood.eval.LiveProgram, mut draf
     move value: blood.eval.LiveResult, expand: bool = false, slots: Vec<str> = []) -> blood.eval.LiveResult
     needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.eval.Trap } {
     let replies: Vec<LiveReply> = []
+    let installed = false
     while value.request is .Some(request) {
         if replies.len() >= 24 || stats.steps > 1000000 { fail live_error("live compilation budget") }
-        let reply = live_answer(mut s, mut draft, replies, request, mut stats)?
+        let reply = if request.action is .Tree {
+            live_answer(mut s, mut draft, replies, request, mut stats)?
+        } else {
+            if request.action is .Install {
+                if expand { fail live_error("cannot install during macro expansion") }
+                installed = true
+            }
+            definition_answer(mut s, mut draft, replies, request, p, value, mut stats)?
+        }
         replies.push(move reply)
         let updated = live_prepare(mut s, draft, mut stats, replies)?
         updated.resume_after(p, move value)?
@@ -127,5 +136,7 @@ priv fn live_resolve(mut s: LiveSession, mut p: blood.eval.LiveProgram, mut draf
         stats.resumes += 1
         value = live_execute(mut p, draft, mut stats, expand, slots)?
     }
+    // Never reuse an ordered write as a cached answer on the next run.
+    if installed { p = live_prepare(mut s, draft, mut stats)? }
     move value
 }

@@ -1,6 +1,6 @@
-# Running Lifeblood M5
+# Running Lifeblood M6
 
-See [typed arenas](arena.md), [general templates](templates.md), [typed quotes and patterns](typed.md) and [expressions and macros](expressions.md) for the new session commands and examples.
+See [guest reflection and headless execution](replay.md), [typed arenas](arena.md), [general templates](templates.md), [typed quotes and patterns](typed.md) and [expressions and macros](expressions.md) for the new session commands and examples.
 
 Use a trusted Linux checkout, Blood 0.0.23 and Clang 19. From the repository root, run these commands in sequence. Two concurrent builds in one checkout can supersede one another.
 
@@ -13,6 +13,16 @@ blood build --dev lifeblood_check.main -o /tmp/lifeblood-check
 ```
 
 Run `/tmp/lifeblood` for interactive input. It prints `ready` once and reads one command per line. EOF or `:quit` ends the session. Use `:stats` to toggle counters on subsequent replies. The initial VM budget is 100,000 steps per evaluation.
+
+## Run a saved program without a prompt
+
+```sh
+demo=$(mktemp -d)
+(cd "$demo" && /tmp/lifeblood) < docs/lifeblood/replay.live
+/tmp/lifeblood run "$demo/program.image"
+```
+
+The last command prints `90`. Its saved Blood function acquires the arena, inspects a record, rewrites a duration and evaluates the new quote.
 
 ## Save a value and a calculation
 

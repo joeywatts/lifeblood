@@ -1,0 +1,6 @@
+struct Movie { title: str, minutes: u64 }
+let film: Code<Movie> = quote { Movie { title: "Moon", minutes: 98 } }
+fn trim(a: Arena, n: Node) -> Edit { match n.kind { .Literal("98") => if n.ty == "u64" { .Number(90) } else { .Keep }, _ => .Keep } }
+fn preview(q: Code<Movie>) -> u64 { let a = q.arena(); if a.node(a.root).kind is .Record { let cut = q.rewrite(trim); cut.eval().minutes } else { q.eval().minutes } }
+preview(film)
+:save program.image

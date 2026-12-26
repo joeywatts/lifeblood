@@ -73,3 +73,11 @@ Pushed M4 to origin and verified the tracking ref. M5 is local. The live driver 
 Built the worker with Blood 0.0.23 and Clang 19 using the M2 cache. Rebuilt the isolated integration checker. The focused image test run passed eight tests (seven executed, one cached). The full live checker passed through two restarts. Manually checked a tuple, generic record, loop, enum match, repeated literals, visitor trap recovery and two shadowed x bindings. The demo preserved the original movie at 98 minutes and changed a copy to 90. The revised function returned 42 and its source returned 38.
 
 With stats enabled on the demo, inspecting calc reused the resident check with zero edits, checks and VM steps. The movie rewrite used five checks. Two warm reruns used no checks and no new bytecode. No workspace-wide lint or check verdict. Next, preserve splice scope boundaries during editing and retain per-expression checker facts before lowering to improve coverage. The current visitor compiler emits a temporary lookup function for each snapshot. Measure before replacing it.
+
+## M6 · from 316c6fdc
+
+Pushed M5 to origin. M6 is local on lifeblood/m6. See [guest reflection](replay.md). A Code value now supports .arena() and .rewrite(visitor) inside Blood functions and typed macros. The driver uses pure demand replay and retains checked answers for warm runs. The headless run command reads the saved calculation directly. No VM heap or answer cache is serialized. An early integration trap exposed a missing package prefix in the demand symbol lookup. The VM now recognizes the app-qualified name in enabled programs.
+
+Built with Blood 0.0.23 and Clang 19 in dev mode. With :stats before preview(film) in replay.live the first call reported 11 checks, 656 new bytecode words and 919 steps. Two :run calls each used zero checks, zero new words and 470 steps. One wall-clock run of the saved image took 0.406 s with other tests active. These are smoke measurements. The unchanged film evaluated to 98 and the rewritten film to 90. A function receiving the visitor as an argument returned 90 too.
+
+Next work should address splice scope for nontrivial edits, exposing named declarations as typed values, and avoiding pure replay before adding effects. Keep the compiler answer lifetime separate from the image format.

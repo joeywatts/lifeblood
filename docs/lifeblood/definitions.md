@@ -65,7 +65,7 @@ fn copyPrice(d: Definition) -> u64 {
 | `d.arena()` | A [typed expression arena](arena.md) for the body. |
 | `d.rewrite(visitor)` | Apply simultaneous edits and check the candidate in the draft. |
 | `d.renamed(name)` | Check a copy under a new name. References inside the body keep their existing spelling. |
-| `new_definition(source)` | Parse and check one trusted single-line pure function without installing it. |
+| `new_definition(source)` | Parse and check one trusted single-line function without installing it. |
 | `d.install()` | Publish the candidate to the current draft and return the installed snapshot. |
 | `d.call(x)` | Invoke the installed revision through a compiler-checked unary u64 call. |
 
@@ -75,6 +75,6 @@ Pass definitions through ordinary functions and return them, store them in local
 
 [Guest methods](../../compiler/drive/lifeblood/definitions.blood) request compiler work through the [M7 continuation](resume.md). A candidate has to parse and type-check. The install changes the draft before resumption. Writes are ordered, invalidate earlier request answers and are never memoized across runs. Only a successful entry publishes the draft. A later trap, invalid edit or rejected relink discards it. Macro expansion cannot install definitions.
 
-Use trusted local programs. Only plain functions with a single-line declaration are installable. Replacement requires the same header tokens, including parameter names. Active targets, targets with linked lifted callbacks and incompatible relinks can be refused. The VM still enforces frame and symbol checks. The catalog presents stored declarations, which may contain lowered names for earlier quotation features. The original call method supports u64 to u64. [M9 typed binding](references.md) supports other concrete function signatures. The image persists installed declarations, not transient handles. For runtime names, prefer renamed. This live frontend does not currently resolve ordinary string interpolation in guest functions. The guest cannot select a filesystem destination. The host chooses whether to save.
+Use trusted local programs. Only plain functions with a single-line declaration are installable. Replacement requires the same header tokens, including parameter names. Active targets, targets with linked lifted callbacks and incompatible relinks can be refused. The VM still enforces frame and symbol checks. The catalog presents stored declarations, which may contain lowered names for earlier quotation features. [M10 signatures](signatures.md) expose parameters, results and effect rows. The original call method supports u64 to u64. [M9 typed binding](references.md) supports other concrete function signatures. The image persists installed declarations, not transient handles. For runtime names, prefer renamed. This live frontend does not currently resolve ordinary string interpolation in guest functions. The guest cannot select a filesystem destination. The host chooses whether to save.
 
 The catalog and answer dispatch are generated Blood code. Rebuilding those helpers costs compiler work and counts toward the 1 MiB session limit. The 24-answer bound and shared VM budget from M7 still apply.

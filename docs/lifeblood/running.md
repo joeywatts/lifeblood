@@ -1,6 +1,6 @@
-# Running Lifeblood M9
+# Running Lifeblood M10
 
-See [typed lookup](references.md), [first-class definitions](definitions.md), [resumable compiler calls](resume.md), [guest reflection and headless execution](replay.md), [typed arenas](arena.md), [general templates](templates.md), [typed quotes and patterns](typed.md) and [expressions and macros](expressions.md) for the new session commands and examples.
+See [runtime signatures](signatures.md), [typed lookup](references.md), [first-class definitions](definitions.md), [resumable compiler calls](resume.md), [guest reflection and headless execution](replay.md), [typed arenas](arena.md), [general templates](templates.md), [typed quotes and patterns](typed.md) and [expressions and macros](expressions.md) for the new session commands and examples.
 
 Use a trusted Linux checkout, Blood 0.0.23 and Clang 19. From the repository root, run these commands in sequence. Two concurrent builds in one checkout can supersede one another.
 
@@ -13,6 +13,10 @@ blood build --dev lifeblood_check.main -o /tmp/lifeblood-check
 ```
 
 Run `/tmp/lifeblood` for interactive input. It prints `ready` once and reads one command per line. EOF or `:quit` ends the session. Use `:stats` to toggle counters on subsequent replies. The VM budget is 100,000 steps per evaluation, shared across suspensions. The resumes counter counts compiler answers delivered to suspended calls.
+
+## Discover and compose by signature
+
+Run `/tmp/lifeblood run docs/lifeblood/discovery.image` for 98. The [reflection guide](signatures.md) demonstrates filtering by type and effects, handling a service and detecting ambiguity.
 
 ## Look up a function at runtime
 
@@ -66,7 +70,7 @@ The second worker prints 44, 42, 46 and 42 among the acknowledgements. Each proc
 
 ## Session semantics
 
-- Write a single pure `fn` definition on one line. Replacing a function rechecks the workspace and prepares the current expression. Execution waits for an expression or `:run`. A newly defined function cannot close over a session value. Pass the value as an argument.
+- Write a single `fn`, `service` or `layer` definition on one line. Replacing a function rechecks the workspace and prepares the current expression. Execution waits for an expression or `:run`. A newly defined function cannot close over a session value. Pass the value as an argument.
 - Enter a Blood expression whose result type is u64. On success it becomes the current calculation. A `let name = expression` evaluates once and makes the snapshot name the current calculation. A later rebind sees the previous value on its right-hand side. The wrapper name `cell` is reserved.
 - `:run` executes the prepared calculation with a fresh heap. Syntax errors, type errors and failed evaluations leave the published program and values intact. A new definition may make a valid calculation trap when explicitly run. The edit itself remains valid in that case.
 - `:save PATH` atomically replaces a local image through a temporary sibling. Use a private directory. There is no encryption or guarantee against power loss. `:open PATH` replaces the whole session after parsing, checking and preparing the candidate. File paths are literal, relative to the process working directory unless absolute.

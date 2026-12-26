@@ -1,0 +1,14 @@
+fn divide(x: u64) -> u64 { 42 / x }
+fn adjust(x: u64) -> u64 { x + 2 }
+fn total(x: u64) -> u64 { adjust(x) * 2 }
+let saved = total(19)
+total(19)
+:run
+fn adjust(x: u64) -> u64 { x + 3 }
+:run
+fn adjust(x: u64) -> u64 { true }
+:run
+saved
+let saved = divide(0)
+:run
+saved

@@ -3,7 +3,7 @@
 namespace blood.drive
 
 priv const LIVE_DEFINITIONS: str = """
-struct Definition { name: str, source: str, arity: u64, result: str }
+struct Definition { name: str, source: str, arity: u64, result: str, signature: Signature }
 struct Definitions { count: u64 }
 fn Definitions.contains(ds: Definitions, name: str) -> bool {
     for i in 0..ds.count { if ds.at(i).name == name { return true } }
@@ -51,9 +51,9 @@ priv fn definition_value(source: str, ops: Vec<str>) -> str fails { blood.eval.G
     let parsed = blood.parse(src) ?? fail live_error("invalid function")
     if parsed.items.len() != 1 { fail live_error("expected one function") }
     let item = parsed.items[0]
-    let .Fn { params, ret, needs_row: .None, fails_row: .None, .. } = item.kind else { fail live_error("expected pure function") }
+    let .Fn { params, ret, .. } = item.kind else { fail live_error("expected function") }
     let result = if ret is .Some(id) { live_slice(src, parsed.types[id.index()].span) } else { "()" }
-    "Definition { name: ${blood.print.quoted_item(item.name)}, source: ${blood.print.quoted_item(source)}, arity: ${params.len()}, result: ${blood.print.quoted_item(result)} }"
+    "Definition { name: ${blood.print.quoted_item(item.name)}, source: ${blood.print.quoted_item(source)}, arity: ${params.len()}, result: ${blood.print.quoted_item(result)}, signature: ${signature_value(src, parsed, result)?} }"
 }
 
 priv fn definition_methods(image: LiveImage, replies: Vec<LiveReply>) -> str fails { blood.eval.Gap } {
@@ -84,6 +84,7 @@ priv fn definition_methods(image: LiveImage, replies: Vec<LiveReply>) -> str fai
     }
     """
 $LIVE_DEFINITIONS
+$LIVE_SIGNATURES
 $lookups
 fn definitions() -> Definitions { Definitions { count: $count } }
 fn Definitions.at(ds: Definitions, i: u64) -> Definition {
@@ -111,9 +112,18 @@ fn lbInvoke(key: u64, x: u64) -> u64 {
 priv fn definition_header(source: str) -> Vec<str> fails { blood.eval.Gap } {
     let tokens = blood.parse_lex(source) ?? fail live_error("invalid declaration")
     let header: Vec<str> = []
-    for t in tokens {
-        if t.text == "{" { break }
-        header.push(t.text.clone())
+    // Find the body from the end. Effect rows also contain braces.
+    let depth = 0u64
+    for i in 0..tokens.len() {
+        let t = tokens[tokens.len()-1-i]
+        if t.text == "}" { depth += 1 }
+        if t.text == "{" && depth > 0 {
+            depth -= 1
+            if depth == 0 {
+                for j in 0..tokens.len()-1-i { header.push(tokens[j].text.clone()) }
+                break
+            }
+        }
     }
     if header.len() < 3 || header[0] != "fn" || header[2] != "(" { fail live_error("expected plain function") }
     move header
@@ -156,6 +166,7 @@ priv fn definition_answer(mut s: LiveSession, mut image: LiveImage, replies: Vec
         return LiveReply { request: request.clone(), arena }
     }
     if request.action is .Bind {
+        let _ = reference_target(image, name, "fn(u64) -> u64", "Check")?
         for item in image.functions {
             if item.before == name && item.after == src { return LiveReply { request: request.clone(), term: name } }
         }

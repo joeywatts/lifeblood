@@ -83,7 +83,7 @@ priv fn live_decode(source: str) -> LiveImage fails { blood.eval.Gap } {
             image.result = .Some(n)
             image.body = pair.after.clone()
             live_expression(live_lower(image.body, image.ops)?)?
-        } else if row.starts_with("fn ") || (current && (row.starts_with("struct ") || row.starts_with("enum "))) {
+        } else if row.starts_with("fn ") || (current && (row.starts_with("service ") || row.starts_with("layer ") || row.starts_with("struct ") || row.starts_with("enum "))) {
             let _ = live_function(mut image, row)?
         } else if lines[0] != LIVE_NUMERIC && row.starts_with("expose ") {
             live_expose(mut image, row[7..row.len].clone())?

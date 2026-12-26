@@ -81,7 +81,7 @@ priv fn reference_answer(image: LiveImage, request: blood.eval.LiveRequest) -> L
 }
 
 priv fn reference_mismatch(reason: str) -> bool {
-    reason.contains("type_mismatch") || reason.contains("argument_arity_mismatch") || reason.contains("convention_mismatch")
+    reason.contains("effect_mismatch") || reason.contains("type_mismatch") || reason.contains("argument_arity_mismatch") || reason.contains("convention_mismatch")
 }
 
 /// Blood requires a local callee for a computed function value. Expand an
@@ -126,7 +126,9 @@ priv fn reference_target(image: LiveImage, name: str, ty: str, key: str) -> str 
     for item in image.functions {
         if item.before != name || !item.after.starts_with("fn ") { continue }
         let parsed = blood.parse(live_lower(item.after, image.ops)?) ?? fail live_error("invalid lookup target")
-        let .Fn { generics, params: declared, .. } = parsed.items[0].kind else { break }
+        let .Fn { generics, params: declared, needs_row: .None, fails_row: .None, .. } = parsed.items[0].kind else {
+            fail live_error("effect_mismatch for $name: handle effects before binding")
+        }
         if generics.len() == 0 { return "fn lbTarget$key() -> $ty { $name }" }
         let cur = blood.ParseCursor { tokens: blood.parse_lex(ty) ?? fail live_error("invalid reference type"), pos: 0 }
         let t = blood.new_surface()

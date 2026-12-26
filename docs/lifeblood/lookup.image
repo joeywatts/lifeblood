@@ -1,0 +1,9 @@
+lifeblood 4 blood-template-v1
+struct Movie { title: str, minutes: u64 }
+fn moon() -> Movie { Movie { title: "Moon", minutes: 98 } }
+fn short(m: Movie, limit: u64) -> bool { m.minutes < limit }
+fn long(m: Movie, limit: u64) -> bool { m.minutes > limit }
+fn select(name: str) -> fn(Movie, u64) -> bool { lookup<fn(Movie, u64) -> bool>(name) }
+fn screen(name: str, limit: u64) -> u64 { let fetch: fn() -> Movie = lookup("moon"); let film = fetch(); let eligible = select(name); if eligible(film, limit) { film.minutes } else { 0 } }
+expr screen("short", 120) + screen("long", 120)
+end

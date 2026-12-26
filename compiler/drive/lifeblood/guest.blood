@@ -1,4 +1,6 @@
-/// Guest library checked in the same workspace as each interactive function.
+/// The dialect maps Expr<u64> and Expr<bool> to two ordinary Blood enums.
+/// Constructors enforce child types even for splices computed at run time.
+/// Keep variant order in step with the private VM decoder in eval/live.
 namespace blood.drive
 
 priv const LIVE_GUEST: str = """
@@ -11,28 +13,93 @@ enum Expr {
     Div(Expr, Expr)
     IfZero(Expr, Expr, Expr)
     Call(u64, Expr)
+    Choose(Predicate, Expr, Expr)
+    Bind(Expr, Expr)
+    Local(u64)
+    Slot(u64)
 }
 
-fn run_in(e: Expr, args: [u64]) -> u64 {
-    match e {
-        .Int(n) => n
-        .Arg(i) => args[i]
-        .Add(a, b) => run_in(a, args) + run_in(b, args)
-        .Sub(a, b) => run_in(a, args) - run_in(b, args)
-        .Mul(a, b) => run_in(a, args) * run_in(b, args)
-        .Div(a, b) => run_in(a, args) / run_in(b, args)
-        .Call(op, arg) => expr_call(op, run_in(arg, args))
-        .IfZero(c, yes, no) => if run_in(c, args) == 0 { run_in(yes, args) } else { run_in(no, args) }
+enum Predicate {
+    Bool(bool)
+    Lt(Expr, Expr)
+    Le(Expr, Expr)
+    Gt(Expr, Expr)
+    Ge(Expr, Expr)
+    Eq(Expr, Expr)
+    Ne(Expr, Expr)
+    And(Predicate, Predicate)
+    Or(Predicate, Predicate)
+    Not(Predicate)
+    Slot(u64)
+}
+
+enum Locals {
+    Empty
+    More(u64, Locals)
+}
+
+fn unbound(i: u64) -> u64 {
+    let empty: [u64; 0] = []
+    empty[i]
+}
+
+fn lookup_local(env: Locals, i: u64) -> u64 {
+    match env {
+        .Empty => unbound(i)
+        .More(n, rest) => if i == 0 { n } else { lookup_local(rest, i - 1) }
     }
 }
 
-fn at(e: Expr, x: u64) -> u64 {
-    let args: [u64; 1] = [x]
-    run_in(e, args)
+fn run_in(e: Expr, args: [u64], env: Locals = .Empty) -> u64 {
+    match e {
+        .Int(n) => n
+        .Arg(i) => args[i]
+        .Add(a, b) => run_in(a, args, env) + run_in(b, args, env)
+        .Sub(a, b) => run_in(a, args, env) - run_in(b, args, env)
+        .Mul(a, b) => run_in(a, args, env) * run_in(b, args, env)
+        .Div(a, b) => run_in(a, args, env) / run_in(b, args, env)
+        .Call(op, arg) => expr_call(op, run_in(arg, args, env))
+        .IfZero(c, yes, no) => if run_in(c, args, env) == 0 { run_in(yes, args, env) } else { run_in(no, args, env) }
+        .Choose(c, yes, no) => if test_in(c, args, env) { run_in(yes, args, env) } else { run_in(no, args, env) }
+        .Bind(init, body) => run_in(body, args, Locals.More(run_in(init, args, env), env.clone()))
+        .Local(i) => lookup_local(env, i)
+        .Slot(i) => unbound(i)
+    }
 }
 
-fn eval(e: Expr) -> u64 {
+fn test_in(p: Predicate, args: [u64], env: Locals) -> bool {
+    match p {
+        .Bool(b) => b
+        .Lt(a, b) => run_in(a, args, env) < run_in(b, args, env)
+        .Le(a, b) => run_in(a, args, env) <= run_in(b, args, env)
+        .Gt(a, b) => run_in(a, args, env) > run_in(b, args, env)
+        .Ge(a, b) => run_in(a, args, env) >= run_in(b, args, env)
+        .Eq(a, b) => run_in(a, args, env) == run_in(b, args, env)
+        .Ne(a, b) => run_in(a, args, env) != run_in(b, args, env)
+        .And(a, b) => test_in(a, args, env) && test_in(b, args, env)
+        .Or(a, b) => test_in(a, args, env) || test_in(b, args, env)
+        .Not(a) => !test_in(a, args, env)
+        .Slot(i) => unbound(i) != 0
+    }
+}
+
+fn Expr.at(e: Expr, x: u64) -> u64 {
+    let args: [u64; 1] = [x]
+    run_in(e, args, .Empty)
+}
+
+fn Expr.eval(e: Expr) -> u64 {
     let args: [u64; 0] = []
-    run_in(e, args)
+    run_in(e, args, .Empty)
+}
+
+fn Predicate.at(e: Predicate, x: u64) -> bool {
+    let args: [u64; 1] = [x]
+    test_in(e, args, .Empty)
+}
+
+fn Predicate.eval(e: Predicate) -> bool {
+    let args: [u64; 0] = []
+    test_in(e, args, .Empty)
 }
 """

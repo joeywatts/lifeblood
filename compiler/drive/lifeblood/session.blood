@@ -17,6 +17,7 @@ priv struct LiveImage {
     priv values: Vec<std.text.Pair> = []
     priv body: str = ""
     priv code: bool = false
+    priv boolean: bool = false
     priv ops: Vec<str> = []
 }
 
@@ -63,7 +64,8 @@ priv fn live_expression(line: str) fails { blood.eval.Gap } {
 }
 
 priv fn live_lower(line: str, ops: Vec<str>) -> str fails { blood.eval.Gap } {
-    lower_quotes(line, ops) ?? fail live_error("invalid quote or unexposed operation")
+    let src = lower_quotes(line, ops) ?? fail live_error("invalid quote or unexposed operation")
+    live_sugar(src) ?? fail live_error("invalid typed form")
 }
 
 priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetrics) -> blood.eval.LiveProgram
@@ -73,15 +75,15 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
         let fn_src = live_lower(item.after, image.ops)?
         text = "$text$fn_src\n"
     }
-    let ty = if image.code { "Expr" } else { "u64" }
+    let ty = if image.boolean { if image.code { "Predicate" } else { "bool" } } else if image.code { "Expr" } else { "u64" }
     text = "${text}fn cell() -> $ty {\n"
     for item in image.values {
-        let value = if item.after.starts_with("quote ") { live_lower(item.after, image.ops)? } else { "${item.after}u64" }
+        let value = if item.after.starts_with("quote ") || item.after == "true" || item.after == "false" { live_lower(item.after, image.ops)? } else { "${item.after}u64" }
         text = "${text}let ${item.before} = $value\n"
     }
     let body = if image.body == "" { "0u64" } else { live_lower(image.body, image.ops)? }
     text = "$text($body\n)\n}\n"
-    if image.ops.len() > 0 || text.contains("Expr") {
+    if image.ops.len() > 0 || text.contains("Expr") || text.contains("Predicate") {
         text = "$text\n$LIVE_GUEST\nfn expr_call(op: u64, x: u64) -> u64 {\n"
         for i in 0..image.ops.len() {
             text = "${text}if op == ${i}u64 { return ${image.ops[i]}(x) }\n"
@@ -97,9 +99,33 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
     blood.eval.live_program(move m)
 }
 
+/// Retry the entry signature only. A refused edit never executes.
+priv fn live_infer(mut s: LiveSession, mut draft: LiveImage, mut stats: LiveMetrics, strict: bool, only_code: bool) -> blood.eval.LiveProgram
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
+    try { live_prepare(mut s, draft, mut stats)? } catch {
+        blood.eval.Gap { what } => {
+            if strict || !what.contains("type_mismatch") { fail live_error(what) }
+            // Diagnostics erase nominal type names. Try both tree signatures
+            // for an ambiguous call, always checking before running the VM.
+            if !only_code && what.contains("found `bool`") {
+                draft.code = false
+                draft.boolean = true
+            } else if draft.code {
+                draft.boolean = !draft.boolean
+            } else {
+                draft.code = true
+                draft.boolean = false
+                if (try live_prepare(mut s, draft, mut stats)).ok() is .Some(p) { return p }
+                draft.boolean = true
+            }
+            live_prepare(mut s, draft, mut stats) ?? fail live_error(what)
+        }
+    }
+}
+
 priv fn live_execute(mut p: blood.eval.LiveProgram, image: LiveImage, mut stats: LiveMetrics,
     expand: bool = false, slots: Vec<str> = []) -> blood.eval.LiveResult fails { blood.eval.Gap, blood.eval.Trap } {
-    let (answer, words, steps) = blood.eval.live_value(mut p, image.code, expand, slots, image.ops)?
+    let (answer, words, steps) = blood.eval.live_value(mut p, image.code, expand, slots, image.ops, image.boolean)?
     stats.words += words
     stats.steps += steps
     move answer
@@ -116,7 +142,7 @@ priv fn live_expand(mut s: LiveSession, input: str, mut stats: LiveMetrics) -> s
         let stage = s.image.clone()
         stage.body = part.call.clone()
         stage.code = true
-        let p = live_prepare(mut s, stage, mut stats)?
+        let p = live_infer(mut s, mut stage, mut stats, false, true)?
         let result = live_execute(mut p, stage, mut stats, true, part.slots)?
         line = "${part.prefix}(${result.source})${part.suffix}"
         if line.len > 32768 { fail live_error("expanded source too large") }
@@ -174,30 +200,37 @@ priv fn live_submit(mut s: LiveSession, input: str, mut stats: LiveMetrics) -> s
     }
     let key = ""
     draft.code = false
+    draft.boolean = false
+    let strict = false
+    let only_code = false
     if line.starts_with("let ") {
         let pair = std.text.split_once(line[4..line.len], "=") ?? fail live_error("expected =")
         key = pair.before.trim()
-        if key.ends_with(": Expr") { draft.code = true; key = key[0..key.len-6].trim().clone() }
+        if (try std.text.split_once(key, ":")).ok() is .Some(ann) {
+            let ty = live_lower(ann.after.trim(), draft.ops)?
+            if ty != "Expr" && ty != "Predicate" && ty != "bool" && ty != "u64" { fail live_error("unsupported type") }
+            draft.code = ty == "Expr" || ty == "Predicate"
+            draft.boolean = ty == "Predicate" || ty == "bool"
+            key = ann.before.trim()
+            strict = true
+        }
         if key == "" { fail live_error("expected name") }
         line = pair.after.trim()
     }
     if line.starts_with("inspect(") && line.ends_with(")") {
         line = line[8..line.len-1].trim()
+        if strict && !draft.code { fail live_error("expected code") }
         draft.code = true
+        only_code = true
     }
     draft.body = line.clone()
     let lowered = live_lower(line, draft.ops)?
     live_expression(lowered)?
-    if lowered.starts_with("Expr.") { draft.code = true }
-    // Ambiguous calls can yield either display type. Retry only a refused
-    // type check. Never execute a candidate twice to discover its type.
-    let p = try { live_prepare(mut s, draft, mut stats)? } catch {
-        blood.eval.Gap { what } => {
-            if draft.code || !what.contains("type_mismatch") { fail live_error(what) }
-            draft.code = true
-            live_prepare(mut s, draft, mut stats) ?? fail live_error(what)
-        }
+    if !strict {
+        draft.code = draft.code || lowered.starts_with("Expr.") || lowered.starts_with("Predicate.")
+        draft.boolean = lowered.starts_with("Predicate.") || lowered == "true" || lowered == "false"
     }
+    let p = live_infer(mut s, mut draft, mut stats, strict, only_code)?
     let value = live_execute(mut p, draft, mut stats)?
     if key != "" {
         let data = if draft.code { "quote { ${value.source} }" } else { value.tree.clone() }

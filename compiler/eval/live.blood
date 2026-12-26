@@ -22,51 +22,88 @@ pub struct LiveResult {
     pub tree: str
 }
 
-priv fn live_read_tree(h: Heap, v: Val, expand: bool, slots: Vec<str>, ops: Vec<str>, depth: u64, mut count: u64) -> LiveResult fails { Gap } {
+priv fn live_read_tree(h: Heap, v: Val, expand: bool, slots: Vec<str>, ops: Vec<str>, depth: u64, mut count: u64, pred: bool, scope: u64, prefix: str) -> LiveResult fails { Gap } {
     count += 1
     if depth > 48 || count > 512 { fail Gap { what: "result exceeds tree limits" } }
     let .Enum { variant, fields } = heap_try_get(h, heap_id(v)?)? else { fail Gap { what: "expected enum" } }
-    if variant == 0 && fields.len() == 1 {
+    if fields.len() == 1 {
+        if pred && variant == 9 {
+            let a = live_read_tree(h, fields[0], expand, slots, ops, depth+1, mut count, true, scope, prefix)?
+            return LiveResult { source: "(!${a.source})", tree: "(! ${a.tree})" }
+        }
+        if pred && variant == 0 { return live_flag(scalar_bool(fields[0])?) }
         let n = eval_bits(fields[0])?
-        return LiveResult { source: "${n}u64", tree: "$n" }
-    }
-    if variant == 1 && fields.len() == 1 {
-        let i = eval_bits(fields[0])?
-        let tree = if i == 0 { "it" } else { "(arg $i)" }
-        let src = if i < slots.len() { "(${slots[i]})" }
-            else if !expand && i == 0 { "it" }
-            else { fail Gap { what: "unbound generated argument" } }
-        return LiveResult { source: src, tree }
+        if variant == 0 {
+            return LiveResult { source: "${n}u64", tree: "$n" }
+        }
+        if !pred && variant == 10 && n < scope {
+            let name = "$prefix${scope-1-n}"
+            return LiveResult { source: name.clone(), tree: name.clone() }
+        }
+        if !expand && !pred && variant == 1 && n == 0 {
+            return LiveResult { source: "it", tree: "it" }
+        }
+        if expand && n < slots.len() && ((pred && variant == 10) || (!pred && variant == 11)) {
+            return LiveResult { source: "(${slots[n]})", tree: "(slot $n)" }
+        }
+        fail Gap { what: "unbound generated reference" }
     }
     if fields.len() < 2 { fail Gap { what: "bad binary cell" } }
-    if variant == 7 {
+    if !pred && variant == 7 {
         let i = eval_bits(fields[0])?
         if i >= ops.len() { fail Gap { what: "unknown operation" } }
-        let arg = live_read_tree(h, fields[1], expand, slots, ops, depth+1, mut count)?
-        let op = ops[i]
+        let arg = live_read_tree(h, fields[1], expand, slots, ops, depth+1, mut count, false, scope, prefix)?
+        let op = if expand { "live.${ops[i]}" } else { ops[i].clone() }
         return LiveResult { source: "${op}(${arg.source})", tree: "($op ${arg.tree})" }
     }
-    let a = live_read_tree(h, fields[0], expand, slots, ops, depth + 1, mut count)?
-    let b = live_read_tree(h, fields[1], expand, slots, ops, depth + 1, mut count)?
-    if variant == 6 && fields.len() == 3 {
-        let c = live_read_tree(h, fields[2], expand, slots, ops, depth + 1, mut count)?
+    let logical = pred && variant >= 7
+    let bind = !pred && variant == 9
+    let inner = if bind { scope+1 } else { scope }
+    let a = live_read_tree(h, fields[0], expand, slots, ops, depth + 1, mut count, logical || (!pred && variant == 8), scope, prefix)?
+    let b = live_read_tree(h, fields[1], expand, slots, ops, depth + 1, mut count, logical, inner, prefix)?
+    if bind {
+        let name = "$prefix$scope"
+        return LiveResult { source: "{ let $name = ${a.source}; ${b.source} }", tree: "(let $name ${a.tree} ${b.tree})" }
+    }
+    if !pred && (variant == 6 || variant == 8) && fields.len() == 3 {
+        let c = live_read_tree(h, fields[2], expand, slots, ops, depth + 1, mut count, false, scope, prefix)?
+        if variant == 8 {
+            return LiveResult { source: "(if ${a.source} { ${b.source} } else { ${c.source} })", tree: "(if ${a.tree} ${b.tree} ${c.tree})" }
+        }
         return LiveResult {
             source: if expand { "(if ${a.source} == 0u64 { ${b.source} } else { ${c.source} })" } else { "ifzero(${a.source}, ${b.source}, ${c.source})" },
             tree: "(ifzero ${a.tree} ${b.tree} ${c.tree})"
         }
     }
-    let op = match variant {
+    let op = if pred {
+        match variant {
+            1 => "<"
+            2 => "<="
+            3 => ">"
+            4 => ">="
+            5 => "=="
+            6 => "!="
+            7 => "&&"
+            8 => "||"
+            _ => fail Gap { what: "bad Predicate tag" }
+        }
+    } else { match variant {
         2 => "+"
         3 => "-"
         4 => "*"
         5 => "/"
         _ => fail Gap { what: "bad Expr tag" }
-    }
+    } }
     LiveResult { source: "(${a.source} $op ${b.source})", tree: "($op ${a.tree} ${b.tree})" }
 }
 
-/// Execute one type-checked u64 or Expr entry. No guest heap reference escapes.
-pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>, ops: Vec<str>) -> (LiveResult, u64, u64) fails { Gap, Trap } {
+priv fn live_flag(b: bool) -> LiveResult {
+    let word = if b { "true" } else { "false" }
+    LiveResult { source: word.clone(), tree: word.clone() }
+}
+
+/// Execute one type-checked entry. No guest heap reference escapes.
+pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>, ops: Vec<str>, boolean: bool) -> (LiveResult, u64, u64) fails { Gap, Trap } {
     let entry = p.module.entry
     let h = heap_new()
     let budget = Budget { max_steps: 100000 }
@@ -80,7 +117,16 @@ pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>,
         meta_hosts_empty(), mut cap, mut p.bc, mut clk, mut cov, mut deadline, FIBER_SEED)?
     let count = 0u64
     let value = if code {
-        live_read_tree(h, result.value, expand, slots, ops, 0, mut count)?
+        let prefix = "lbLocal"
+        for slot in slots {
+            while slot.contains(prefix) { prefix = "${prefix}x" }
+        }
+        for op in ops {
+            while op.contains(prefix) { prefix = "${prefix}x" }
+        }
+        live_read_tree(h, result.value, expand, slots, ops, 0, mut count, boolean, 0, prefix)?
+    } else if boolean {
+        live_flag(scalar_bool(result.value)?)
     } else {
         let n = eval_bits(result.value)?
         LiveResult { source: "${n}u64", tree: "$n" }

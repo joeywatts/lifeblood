@@ -1,6 +1,6 @@
-# Running Lifeblood M2
+# Running Lifeblood M3
 
-See [expressions and macros](expressions.md) for the new session commands and examples.
+See [typed quotes and patterns](typed.md) and [expressions and macros](expressions.md) for the new session commands and examples.
 
 Use a trusted Linux checkout, Blood 0.0.23 and Clang 19. From the repository root, run these commands in sequence. Two concurrent builds in one checkout can supersede one another.
 

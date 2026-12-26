@@ -42,3 +42,9 @@ M1 pushed to origin. Development continues on local lifeblood/m2. Build the chec
 - Ran `blood test --db /tmp/lifeblood-m2-db compiler/drive/lifeblood/image_tests.blood` with all five passing. Rebuilt the isolated checker and ran `/tmp/lifeblood2-check /tmp/lifeblood2`. PASS including recovery, expression transforms, macros, nested expansion, computed splices, lazy branches, captured literals, retained calls and two restarts.
 - Ran [the demo](expressions.md), reopened an M1 numeric image and checked a recursive simplifier across restart. Replacing a macro changed future expansions and left an existing compiled caller unchanged. The worker retains prepared bytecode between reruns.
 - Verification scope was focused. Stopped the remaining stale M1 lint job. No repository-wide M2 verification. Before release, run broader upstream checks in a larger environment and add binding-aware hygiene. Guest return decoding still depends on the private variant order of the prelude. Keep the decoder and declaration synchronized.
+
+## M3 · from bb898ffc
+
+Pushed M2 to origin and verified the branch tip. Created lifeblood/m3 locally. Added a second recursive guest type for predicates, typed source annotations, structural quotation patterns and lexical locals. Format 3 retains the result kind and accepts prior headers. See [scope and limitations](typed.md).
+
+Initial worker passed the previous checker and evaluated a shadowing example to 27. Direct boolean display exposed the VM distinction between Bool and Bits. Nested expansion exposed a Let span that excludes its braces. Added fixes for both and regression cases in the integration suite.

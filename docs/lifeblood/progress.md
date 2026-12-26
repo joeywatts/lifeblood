@@ -121,3 +121,13 @@ On a dev build with Blood 0.0.23 and Clang 19, opening discovery.image and runni
 Verification passed 78 focused image, resumption, tracing and GC tests (71 executed, seven cached), the worker integration suite through two restarts and strict kaizen against 4964c298. No workspace-wide check, lint or ratchet verdict.
 
 Next, derive type keys from resolved declarations, index candidates for larger catalogs and explore typed references that preserve effect requirements through invocation. Current token keys are local search hints. The compiler checks binding and actual calls.
+
+## M11 · from cea405ca
+
+Pushed M10 to origin. M11 is local on lifeblood/m11. [Effectful calls](effects.md) covers compiler-resolved type and service identities, matching concrete signatures, name and snapshot dispatch, and the current limitations. Concrete identity combines the resident compiler's canonical witness stem with resolved slot targets. New keys require a second preparation. Repeated calls use ordinary checked Blood dispatch with the prototype's argument modes, services and failures.
+
+Blood 0.0.23 dev build with Clang 19. The effects image returned 42 after discovery and again after restart. With stats enabled, opening in a fresh worker used 85 checks. Two runs used 197 VM steps each, zero checks, zero resumes and 542 then zero additional bytecode words. Selecting render by name returned 43 with Fixed, 45 with Double and 9 from the failure handler on zero input. Verified mutable arguments, same-evaluation installation, stale snapshot rollback, different service and error identities, missing wiring and unhandled failures.
+
+Passed 80 focused tests (73 executed and seven cached), expanded integration with two restarts and strict kaizen against cea405ca. No workspace-wide lint or ratchet verdict.
+
+Next, investigate a fallible resolver for unknown targets, indexing large catalogs, and effectful references independent of prototype names. Preserve the compiler's final check of every call and measure cold preparation before changing the witness strategy.

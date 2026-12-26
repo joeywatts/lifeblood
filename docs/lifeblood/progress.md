@@ -111,3 +111,13 @@ Pushed M8 to origin. M9 is local on lifeblood/m9. [Typed function references](re
 Built the dev worker using Blood 0.0.23 and Clang 19. Verified 76 tests (69 executed and seven cached) across image, continuation, trace and GC suites. The integration checker passed through two restarts and strict kaizen passed against 518a9aea. No workspace-wide check, lint or ratchet verdict. The movie example returned 98 in 216 steps on three runs. Cold execution resumed three times. Reruns had zero checks and added 64 then zero bytecode words. A saved reference followed a price edit from 42 to 50. Binding a stale definition rejected a subsequent install and preserved 50.
 
 Next, consider exposing compiler-typed signatures in the definition catalog, improving mismatch diagnostics beyond the current compiler reason codes, and measuring the cost of cold lookup across larger images. Keep symbolic names and expected types separate from VM indices.
+
+## M10 · from 4964c298
+
+Pushed M9 to origin. M10 is local on lifeblood/m10. [Runtime types and signature reflection](signatures.md) covers guest descriptors, searching by shape with a Blood effect predicate, selecting a unique pure definition and composing using checked M9 bindings. The image accepts service and layer declarations and reflects declared requirements and failures. Direct binding of a function with declared effects is refused. Explicitly providing a guest layer in a wrapper worked.
+
+On a dev build with Blood 0.0.23 and Clang 19, opening discovery.image and running three times with stats enabled gave 98 in 1,339 steps each time. The first run used two resumes and four checks. The next two used zero resumes and checks, emitting 468 then zero additional bytecode words. Manually verified generic parameter metadata, a rejected effect-changing replacement, a rejected fallible bind and ambiguity after installing another renderer at runtime.
+
+Verification passed 78 focused image, resumption, tracing and GC tests (71 executed, seven cached), the worker integration suite through two restarts and strict kaizen against 4964c298. No workspace-wide check, lint or ratchet verdict.
+
+Next, derive type keys from resolved declarations, index candidates for larger catalogs and explore typed references that preserve effect requirements through invocation. Current token keys are local search hints. The compiler checks binding and actual calls.

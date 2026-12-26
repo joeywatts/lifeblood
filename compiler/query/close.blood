@@ -37,9 +37,9 @@ pub struct CloseTarget {
     state: Option<blood_core.DefId> = Option<blood_core.DefId>.None
 }
 
-/// Whether a link root is a binary entry or a function cone inspected by `profile --prove`.
+/// Binary entry, profile function cone, or evaluation with VM-owned buffers.
 @derive(Copy, bind.Pack)
-pub enum LinkRootMode { BinaryEntry, FunctionCone }
+pub enum LinkRootMode { BinaryEntry, FunctionCone, VmHeap }
 
 /// Whether this target closes library/export roots rather than one program or test entry.
 pub fn CloseTarget.library(t: CloseTarget) -> bool { t.exports.len() != 0 }
@@ -3724,7 +3724,7 @@ priv fn conduct_close_full_predecoded_with_digests<R: blood_core.Reads + FrontRe
     }
     // `close_step` names every unit it pushes and no symbol is counted twice, so the finish
     // never reads a base table: an empty one skips a name copy per unit.
-    let program = finish_closed_program_with_digests(target.triple, entry, move cone.units, move cone.sigs, PureSymbolTable.empty(), move cone.constants, cone.bindings, known_digests) ?? fail blood_core.ReadFault.Inconsistent
+    let program = finish_closed_program_with_digests(target.triple, entry, move cone.units, move cone.sigs, PureSymbolTable.empty(), move cone.constants, cone.bindings, known_digests, close_root_mode(mut ctx)? is .VmHeap) ?? fail blood_core.ReadFault.Inconsistent
     program.graph_nodes = ready.graph.clone()
     program.native_roots = ready.native_roots.clone()
     if roots is .Tests {

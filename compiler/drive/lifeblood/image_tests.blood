@@ -24,3 +24,25 @@ test "Lifeblood simulated disk full leaves the previous image readable" {
         }
     }
 }
+
+test "Lifeblood rejects splices, new captures and unregistered names in frozen trees" {
+    for bad in ["x", "$$x", "unknown(20)", "1 } + quote { 2"] {
+        let text = "$LIVE_HEADER\nval x 20\ncode q quote { $bad }\nend\n"
+        assert (try live_decode(text)).ok() is .None
+    }
+}
+
+test "Lifeblood images use named calls and retain the active expression type" {
+    let text = "$LIVE_HEADER\nexpose fee\nfn fee(n: u64) -> u64 { n + 1 }\ncode q quote { fee(41u64) }\ntree q\nend\n"
+    let decoded = live_decode(text)?
+    assert decoded.code
+    assert live_encode(decoded) == text
+    let old = live_decode("$LIVE_NUMERIC\nval x 20\nexpr x\nend\n")?
+    assert !old.code
+    assert live_encode(old) == "$LIVE_HEADER\nval x 20\nexpr x\nend\n"
+}
+
+test "VM heap allowance covers only native buffer helpers" {
+    assert blood.link.vm_heap_covers(["std.rt.buf_free_sized", "std.rt.buf_copy_val_aligned", "std.rt.buf_flush"])
+    assert !blood.link.vm_heap_covers(["std.rt.buf_flush", "unknown"])
+}

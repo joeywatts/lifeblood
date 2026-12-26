@@ -18,7 +18,7 @@ priv fn live_link(prog: blood.query.ClosedBundle) -> compiler.BirModule fails { 
     let rt: Vec<blood.link.RtBinding> = [blood.link.RtBinding { name: r.name.clone(), id: prog.units[r.unit_index].content } for r in prog.runtime]
     let entry = match prog.entry { blood.query.BundleEntry.Main { entry_unit, .. } => prog.units[entry_unit].unit.id, _ => fail blood.eval.Gap { what: "program must have a function entry" } }
     try {
-        blood.link.link_bir_named(units, prog.sigs, consts, [], rt, prog.target, compiler.EntryAbi.Report, Option.Some(entry), blood.link.LinearPolicy.AllowWithProof, blood.link.UnitFaults.Refuse)?.wire.module
+        blood.link.link_bir_named(units, prog.sigs, consts, [], rt, prog.target, compiler.EntryAbi.Report, Option.Some(entry), blood.link.LinearPolicy.AllowWithProof, blood.link.UnitFaults.VmHeap)?.wire.module
     } catch {
         compiler.BodyGap { reason } => fail blood.eval.Gap { what: reason }
         _ => fail blood.eval.Gap { what: "BIR link refused" }
@@ -59,6 +59,7 @@ priv fn live_compile(mut state: blood.query.ResidentState, dir: str, text: str, 
     let prod = blood.query.member_product(entry, .Link)
     let req = live_request("$dir/cache")
     req.scope = .Workspace([prod])
+    req.parameters.insert(blood.query.close_root_mode_key(), blood_core.packed<blood.query.LinkRootMode>(.VmHeap))
     let target = qv2_runtime(mut owner, registry, blood.query.CloseTarget { triple: blood.drive_core.host_target_triple() })
     req.parameters.insert(blood.query.close_target_key(), blood_core.packed(target))
     req.parameters.insert(blood.query.pkg_meta_key("app"), blood_core.packed(app))

@@ -1,4 +1,6 @@
-# Running Lifeblood M1
+# Running Lifeblood M2
+
+See [expressions and macros](expressions.md) for the new session commands and examples.
 
 Use a trusted Linux checkout, Blood 0.0.23 and Clang 19. From the repository root, run these commands in sequence. Two concurrent builds in one checkout can supersede one another.
 
@@ -48,9 +50,9 @@ The second worker prints 44, 42, 46 and 42 among the acknowledgements. Each proc
 
 ## Image format
 
-UTF-8 with LF endings. The first line is `lifeblood 1 blood-u64-v1`. The numeric version covers framing, and the last field identifies the guest dialect and value representation. Next come zero or more function sources, then zero or more `val NAME DECIMAL` records and at most one `expr SOURCE`. A final `end` line includes its newline. Names must be unique within each list. Loading verifies canonical spelling and checks the sources against the installed compiler. This format has no automatic migration or integrity check.
+M2 writes [version 2](expressions.md). It also reads the original UTF-8 numeric image with LF endings. Its first line is `lifeblood 1 blood-u64-v1`. The numeric version covers framing, and the last field identifies the guest dialect and value representation. Next come zero or more function sources, then zero or more `val NAME DECIMAL` records and at most one `expr SOURCE`. A final `end` line includes its newline. Names must be unique within each list. Loading verifies canonical spelling and checks the sources against the installed compiler. This format has no automatic migration or integrity check.
 
-M1 limits images to 1 MiB, 256 functions, 256 values and one calculation. Keep input lines below 8 KiB. A session carries no executable authority between processes. Live resources, arbitrary objects, native programs and macros remain outside M1.
+M1 limits images to 1 MiB, 256 functions, 256 values and one calculation. Keep input lines below 8 KiB. A session carries no executable authority between processes. Live resources, arbitrary objects and native guest programs remain outside M2.
 
 ## Verify a change
 

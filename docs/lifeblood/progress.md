@@ -35,3 +35,10 @@ Local work on lifeblood/m1. Starting commit e91bd4df. Each entry names its paren
 ## M2 · from ed296555
 
 M1 pushed to origin. Development continues on local lifeblood/m2. Build the checker in the isolated directory as above with output /tmp/lifeblood2-check. Running `/tmp/lifeblood2-check /tmp/lifeblood` against M1 fails at the first quotation as expected. The new tests exercise frozen captures, retained macros, loaded calls, transformations and repeated restoration across three workers. Next run against the new executable.
+
+## Persistent guest code · from b16b4d40
+
+- Built `blood build --db /tmp/lifeblood-m2-db --dev blood.drive.lifeblood -o /tmp/lifeblood2` using Blood 0.0.23 and Clang 19. The VM-only close and link modes admit the three native buffer helpers provided by evaluator heap semantics. No dummy std package. Ordinary native links retain the previous missing-helper checks.
+- Ran `blood test --db /tmp/lifeblood-m2-db compiler/drive/lifeblood/image_tests.blood` with all five passing. Rebuilt the isolated checker and ran `/tmp/lifeblood2-check /tmp/lifeblood2`. PASS including recovery, expression transforms, macros, nested expansion, computed splices, lazy branches, captured literals, retained calls and two restarts.
+- Ran [the demo](expressions.md), reopened an M1 numeric image and checked a recursive simplifier across restart. Replacing a macro changed future expansions and left an existing compiled caller unchanged. The worker retains prepared bytecode between reruns.
+- Verification scope was focused. Stopped the remaining stale M1 lint job. No repository-wide M2 verification. Before release, run broader upstream checks in a larger environment and add binding-aware hygiene. Guest return decoding still depends on the private variant order of the prelude. Keep the decoder and declaration synchronized.

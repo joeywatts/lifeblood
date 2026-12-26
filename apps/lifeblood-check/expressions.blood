@@ -26,6 +26,16 @@ priv fn expressions(mut c: std.sys.IoChild, path: str, stage: u64) needs { std.s
     expect(mut c, "eval(q)", "=> 42")?
     expect(mut c, "at(square, 7)", "=> 49")?
     expect(mut c, "first!(42, 1 / 0)", "=> 42")?
+    expect(mut c, "eval(quote { $$(twice(piece)) + 1 })", "=> 43")?
+    expect(mut c, "macro fold(x) = Expr.Int(eval(x))", "defined fold")?
+    expect(mut c, ":expand fold!(6 * 7)", "(42u64)")?
+    expect(mut c, "twice!(twice!(10 + 1))", "=> 44")?
+    expect(mut c, "fn double(a: u64) -> u64 { twice!(a) }", "defined double")?
+    expect(mut c, "double(21)", "=> 42")?
+    expect(mut c, "let branch = quote { ifzero(it, 99, 84 / it) }", "code (ifzero it 99 (/ 84 it))")?
+    expect(mut c, "at(branch, 0)", "=> 99")?
+    expect(mut c, "at(branch, 2)", "=> 42")?
+    expect(mut c, "eval(Expr.Sub(.Int(100), .Int(58)))", "=> 42")?
     expect(mut c, "twice!(20 + 1)", "=> 42")?
     expect(mut c, "eval(trim(quote { $$piece * 1 }))", "=> 21")?
     expect(mut c, "let q = quote { $$missing + 1 }", "error")?

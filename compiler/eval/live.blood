@@ -15,13 +15,59 @@ pub fn live_program(move m: compiler.BirModule) -> LiveProgram {
     LiveProgram { module: move m, callees, bc }
 }
 
-/// Execute the numeric entry on a fresh heap and report new words and steps.
-pub fn live_value(mut p: LiveProgram) -> (u64, u64, u64) fails { Gap, Trap } {
-    let entry = p.module.entry
-    live_invoke(mut p, entry, [])?
+/// VM results leave their heap as source with symbolic calls and a display
+/// tree. The private tag mapping follows the declaration in drive/lifeblood/guest.
+pub struct LiveResult {
+    pub source: str
+    pub tree: str
 }
 
-priv fn live_invoke(mut p: LiveProgram, entry: u32, args: Vec<Val>) -> (u64, u64, u64) fails { Gap, Trap } {
+priv fn live_read_tree(h: Heap, v: Val, expand: bool, slots: Vec<str>, ops: Vec<str>, depth: u64, mut count: u64) -> LiveResult fails { Gap } {
+    count += 1
+    if depth > 48 || count > 512 { fail Gap { what: "result exceeds tree limits" } }
+    let .Enum { variant, fields } = heap_try_get(h, heap_id(v)?)? else { fail Gap { what: "expected enum" } }
+    if variant == 0 && fields.len() == 1 {
+        let n = eval_bits(fields[0])?
+        return LiveResult { source: "${n}u64", tree: "$n" }
+    }
+    if variant == 1 && fields.len() == 1 {
+        let i = eval_bits(fields[0])?
+        let tree = if i == 0 { "it" } else { "(arg $i)" }
+        let src = if i < slots.len() { "(${slots[i]})" }
+            else if !expand && i == 0 { "it" }
+            else { fail Gap { what: "unbound generated argument" } }
+        return LiveResult { source: src, tree }
+    }
+    if fields.len() < 2 { fail Gap { what: "bad binary cell" } }
+    if variant == 7 {
+        let i = eval_bits(fields[0])?
+        if i >= ops.len() { fail Gap { what: "unknown operation" } }
+        let arg = live_read_tree(h, fields[1], expand, slots, ops, depth+1, mut count)?
+        let op = ops[i]
+        return LiveResult { source: "${op}(${arg.source})", tree: "($op ${arg.tree})" }
+    }
+    let a = live_read_tree(h, fields[0], expand, slots, ops, depth + 1, mut count)?
+    let b = live_read_tree(h, fields[1], expand, slots, ops, depth + 1, mut count)?
+    if variant == 6 && fields.len() == 3 {
+        let c = live_read_tree(h, fields[2], expand, slots, ops, depth + 1, mut count)?
+        return LiveResult {
+            source: if expand { "(if ${a.source} == 0u64 { ${b.source} } else { ${c.source} })" } else { "ifzero(${a.source}, ${b.source}, ${c.source})" },
+            tree: "(ifzero ${a.tree} ${b.tree} ${c.tree})"
+        }
+    }
+    let op = match variant {
+        2 => "+"
+        3 => "-"
+        4 => "*"
+        5 => "/"
+        _ => fail Gap { what: "bad Expr tag" }
+    }
+    LiveResult { source: "(${a.source} $op ${b.source})", tree: "($op ${a.tree} ${b.tree})" }
+}
+
+/// Execute one type-checked u64 or Expr entry. No guest heap reference escapes.
+pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>, ops: Vec<str>) -> (LiveResult, u64, u64) fails { Gap, Trap } {
+    let entry = p.module.entry
     let h = heap_new()
     let budget = Budget { max_steps: 100000 }
     heap_copies_bound(mut h, budget)
@@ -30,7 +76,14 @@ priv fn live_invoke(mut p: LiveProgram, entry: u32, args: Vec<Val>) -> (u64, u64
     let cov = EdgeCoverage {}
     let deadline = NoDeadline {}
     let before = p.bc.words.len()
-    let result = eval_run_loop(p.module, p.callees, entry, args, mut h,
+    let result = eval_run_loop(p.module, p.callees, entry, [], mut h,
         meta_hosts_empty(), mut cap, mut p.bc, mut clk, mut cov, mut deadline, FIBER_SEED)?
-    (eval_bits(result.value)?, p.bc.words.len() - before, result.steps)
+    let count = 0u64
+    let value = if code {
+        live_read_tree(h, result.value, expand, slots, ops, 0, mut count)?
+    } else {
+        let n = eval_bits(result.value)?
+        LiveResult { source: "${n}u64", tree: "$n" }
+    }
+    (move value, p.bc.words.len() - before, result.steps)
 }

@@ -790,3 +790,14 @@ pub fn direct_type_bits(types: Vec<compiler.BirTypeNode>) -> u64 {
     for ty in types { bits |= direct_kind_bits(bir_node_kind(ty)) }
     bits
 }
+
+/// A VM-only link may leave these native helpers unbound. Recursive enum
+/// storage lives in the evaluator heap. Any other missing helper still fails.
+pub fn vm_heap_covers(names: Vec<str>) -> bool {
+    for name in names {
+        if name != RT_BUF_FREE_SIZED && name != "std.rt.buf_copy_val_aligned" && name != "std.rt.buf_flush" {
+            return false
+        }
+    }
+    true
+}

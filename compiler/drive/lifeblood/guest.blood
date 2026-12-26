@@ -1,0 +1,38 @@
+/// Guest library checked in the same workspace as each interactive function.
+namespace blood.drive
+
+priv const LIVE_GUEST: str = """
+enum Expr {
+    Int(u64)
+    Arg(u64)
+    Add(Expr, Expr)
+    Sub(Expr, Expr)
+    Mul(Expr, Expr)
+    Div(Expr, Expr)
+    IfZero(Expr, Expr, Expr)
+    Call(u64, Expr)
+}
+
+fn run_in(e: Expr, args: [u64]) -> u64 {
+    match e {
+        .Int(n) => n
+        .Arg(i) => args[i]
+        .Add(a, b) => run_in(a, args) + run_in(b, args)
+        .Sub(a, b) => run_in(a, args) - run_in(b, args)
+        .Mul(a, b) => run_in(a, args) * run_in(b, args)
+        .Div(a, b) => run_in(a, args) / run_in(b, args)
+        .Call(op, arg) => expr_call(op, run_in(arg, args))
+        .IfZero(c, yes, no) => if run_in(c, args) == 0 { run_in(yes, args) } else { run_in(no, args) }
+    }
+}
+
+fn at(e: Expr, x: u64) -> u64 {
+    let args: [u64; 1] = [x]
+    run_in(e, args)
+}
+
+fn eval(e: Expr) -> u64 {
+    let args: [u64; 0] = []
+    run_in(e, args)
+}
+"""

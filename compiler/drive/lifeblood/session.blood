@@ -16,6 +16,8 @@ priv struct LiveImage {
     priv functions: Vec<std.text.Pair> = []
     priv values: Vec<std.text.Pair> = []
     priv body: str = ""
+    priv code: bool = false
+    priv ops: Vec<str> = []
 }
 
 priv struct LiveSession {
@@ -43,7 +45,7 @@ priv fn live_put(mut items: Vec<std.text.Pair>, name: str, value: str) fails { b
 }
 
 priv fn live_function(mut image: LiveImage, line: str) -> str fails { blood.eval.Gap } {
-    let parsed = blood.parse(line) ?? fail live_error("expected a function")
+    let parsed = blood.parse(live_lower(line, image.ops)?) ?? fail live_error("expected a function")
     if parsed.items.len() != 1 || !(parsed.items[0].kind is .Fn { needs_row: .None, fails_row: .None, .. }) {
         fail live_error("expected one pure function")
     }
@@ -60,15 +62,34 @@ priv fn live_expression(line: str) fails { blood.eval.Gap } {
     if !(blood.peek_kind(cursor) is blood.Tok.End) { fail live_error("expected one expression") }
 }
 
+priv fn live_lower(line: str, ops: Vec<str>) -> str fails { blood.eval.Gap } {
+    lower_quotes(line, ops) ?? fail live_error("invalid quote or unexposed operation")
+}
+
 priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetrics) -> blood.eval.LiveProgram
     needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
     let text = "namespace live\n"
-    for item in image.functions { text = "$text${item.after}\n" }
-    text = "${text}fn cell() -> u64 {\n"
-    for item in image.values { text = "${text}let ${item.before} = ${item.after}u64\n" }
-    let body = if image.body == "" { "0u64" } else { image.body.clone() }
+    for item in image.functions {
+        let fn_src = live_lower(item.after, image.ops)?
+        text = "$text$fn_src\n"
+    }
+    let ty = if image.code { "Expr" } else { "u64" }
+    text = "${text}fn cell() -> $ty {\n"
+    for item in image.values {
+        let value = if item.after.starts_with("quote ") { live_lower(item.after, image.ops)? } else { "${item.after}u64" }
+        text = "${text}let ${item.before} = $value\n"
+    }
+    let body = if image.body == "" { "0u64" } else { live_lower(image.body, image.ops)? }
     text = "$text($body\n)\n}\n"
-    if text.len > 1048576 { fail live_error("session too large") }
+    if image.ops.len() > 0 || text.contains("Expr") {
+        text = "$text\n$LIVE_GUEST\nfn expr_call(op: u64, x: u64) -> u64 {\n"
+        for i in 0..image.ops.len() {
+            text = "${text}if op == ${i}u64 { return ${image.ops[i]}(x) }\n"
+        }
+        // An invalid caller-constructed index traps inside the VM.
+        text = "${text}let empty: [u64; 0] = []; empty[op] }\n"
+    }
+    if text.len > LIVE_LIMIT { fail live_error("session too large") }
     let m = try { live_compile(mut s.state, s.dir, text, mut stats)? } catch {
         blood.eval.Gap { what } => fail live_error(what)
         _ => fail live_error("compiler store or link failure")
@@ -76,57 +97,117 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
     blood.eval.live_program(move m)
 }
 
-priv fn live_execute(mut p: blood.eval.LiveProgram, mut stats: LiveMetrics) -> u64 fails { blood.eval.Gap, blood.eval.Trap } {
-    let (n, words, steps) = blood.eval.live_value(mut p)?
-    stats.words = words
-    stats.steps = steps
-    n
+priv fn live_execute(mut p: blood.eval.LiveProgram, image: LiveImage, mut stats: LiveMetrics,
+    expand: bool = false, slots: Vec<str> = []) -> blood.eval.LiveResult fails { blood.eval.Gap, blood.eval.Trap } {
+    let (answer, words, steps) = blood.eval.live_value(mut p, image.code, expand, slots, image.ops)?
+    stats.words += words
+    stats.steps += steps
+    move answer
 }
 
-priv fn live_submit(mut s: LiveSession, line: str, mut stats: LiveMetrics) -> str
+priv fn live_expand(mut s: LiveSession, input: str, mut stats: LiveMetrics) -> str
     needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.eval.Trap } {
-    if line == ":run" {
-        if s.image.body == "" { fail live_error("no calculation") }
-        let n = live_execute(mut s.last[0], mut stats)?
-        return "=> $n"
+    let line = input.clone()
+    let count = 0u64
+    while line.contains("!") {
+        let next = next_expansion(line, s.image.ops) ?? fail live_error("invalid macro arguments")
+        let .Some(part) = next else { break }
+        if count >= 32 { fail live_error("macro expansion limit") }
+        let stage = s.image.clone()
+        stage.body = part.call.clone()
+        stage.code = true
+        let p = live_prepare(mut s, stage, mut stats)?
+        let result = live_execute(mut p, stage, mut stats, true, part.slots)?
+        line = "${part.prefix}(${result.source})${part.suffix}"
+        if line.len > 32768 { fail live_error("expanded source too large") }
+        count += 1
     }
-    if line.starts_with(":save ") {
-        live_save(s.image, line[6..line.len].trim())?
+    move line
+}
+
+priv fn live_expose(mut image: LiveImage, name: str) fails { blood.eval.Gap } {
+    if !blood.derive_out_ident_ok(name) || name == "ifzero" || name == "cell" { fail live_error("invalid operation") }
+    if image.ops.contains(name) { return }
+    if image.ops.len() >= 256 { fail live_error("too many operations") }
+    image.ops.push(name.clone())
+}
+
+priv fn live_reply(code: bool, value: blood.eval.LiveResult) -> str {
+    if code { "code ${value.tree}" } else { "=> ${value.tree}" }
+}
+
+priv fn live_submit(mut s: LiveSession, input: str, mut stats: LiveMetrics) -> str
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.eval.Trap } {
+    if input == ":run" {
+        if s.image.body == "" { fail live_error("no calculation") }
+        let result = live_execute(mut s.last[0], s.image, mut stats)?
+        return live_reply(s.image.code, result)
+    }
+    if input.starts_with(":save ") {
+        live_save(s.image, input[6..input.len].trim())?
         return "saved"
     }
-    if line.starts_with(":open ") {
-        let image = live_read(line[6..line.len].trim())?
+    if input.starts_with(":open ") {
+        let image = live_read(input[6..input.len].trim())?
         let checked = live_prepare(mut s, image, mut stats)?
         s.last = [move checked]
         s.image = move image
         return "opened"
     }
+    if input.starts_with(":expand ") { return live_expand(mut s, input[8..input.len].trim(), mut stats)? }
+    let line = live_expand(mut s, input, mut stats)?
     let draft = s.image.clone()
-    if line.starts_with("fn ") {
-        let name = live_function(mut draft, line)?
+    if line.starts_with("macro ") { line = short_macro(line) ?? fail live_error("invalid macro signature") }
+    if line.starts_with("fn ") || line.starts_with("expose ") {
+        let reply = if line.starts_with("fn ") {
+            let name = live_function(mut draft, line)?
+            "defined $name"
+        } else {
+            let name = line[7..line.len].trim()
+            live_expose(mut draft, name)?
+            "exposed $name"
+        }
         let p = live_prepare(mut s, draft, mut stats)?
         s.last = [move p]
         s.image = move draft
-        return "defined $name"
+        return reply
     }
     let key = ""
+    draft.code = false
     if line.starts_with("let ") {
         let pair = std.text.split_once(line[4..line.len], "=") ?? fail live_error("expected =")
         key = pair.before.trim()
+        if key.ends_with(": Expr") { draft.code = true; key = key[0..key.len-6].trim().clone() }
         if key == "" { fail live_error("expected name") }
-        draft.body = pair.after.trim()
-    } else { draft.body = line.clone() }
-    live_expression(draft.body)?
-    let p = live_prepare(mut s, draft, mut stats)?
-    let n = live_execute(mut p, mut stats)?
+        line = pair.after.trim()
+    }
+    if line.starts_with("inspect(") && line.ends_with(")") {
+        line = line[8..line.len-1].trim()
+        draft.code = true
+    }
+    draft.body = line.clone()
+    let lowered = live_lower(line, draft.ops)?
+    live_expression(lowered)?
+    if lowered.starts_with("Expr.") { draft.code = true }
+    // Ambiguous calls can yield either display type. Retry only a refused
+    // type check. Never execute a candidate twice to discover its type.
+    let p = try { live_prepare(mut s, draft, mut stats)? } catch {
+        blood.eval.Gap { what } => {
+            if draft.code || !what.contains("type_mismatch") { fail live_error(what) }
+            draft.code = true
+            live_prepare(mut s, draft, mut stats) ?? fail live_error(what)
+        }
+    }
+    let value = live_execute(mut p, draft, mut stats)?
     if key != "" {
-        live_put(mut draft.values, key, "$n")?
+        let data = if draft.code { "quote { ${value.source} }" } else { value.tree.clone() }
+        live_put(mut draft.values, key, data)?
         draft.body = key.clone()
         p = live_prepare(mut s, draft, mut stats)?
     }
     s.last = [move p]
     s.image = move draft
-    "=> $n"
+    live_reply(s.image.code, value)
 }
 
 /// Run a local, pure numeric session using the upstream compiler and VM.

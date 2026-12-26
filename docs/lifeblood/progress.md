@@ -19,3 +19,9 @@ Local work on lifeblood/m1. Starting commit e91bd4df. Each entry names its paren
 - Ran `blood test compiler/drive/lifeblood/image_tests.blood`. Both tests passed, including a simulated full disk during replacement.
 - Rebuilt both executables with the commands above and ran `/tmp/lifeblood-check /tmp/lifeblood`. PASS across three workers. Verified a truncated file, unknown version and type-invalid definitions leave the prior session runnable. Replayed the two-process guide and saw 44, 42, 46, 42.
 - Added a benchmark mode using the standard clock service in the external checker. Next measure 1,000 edits and run the finish gates.
+
+## Initial measurements and expanded coverage · from d4ea8c2a
+
+- Ran `/tmp/lifeblood-check /tmp/lifeblood bench` with no other build running. All 1,000 edits passed with one check each, all 100 identical inputs had zero checks, all 1,000 warm reruns executed steps with zero new words. Median edit 26.72 ms and warm rerun 78.70 µs.
+- Added edit-to-answer and cold launch/restore samples and tested u64 maximum across restarts. Built the checker in isolation with `d=$(mktemp -d); cp apps/lifeblood-check/*.blood "$d"; (cd "$d" && BLOOD_JOBS=2 blood build --dev lifeblood_check.main -o /tmp/lifeblood-check)`. Ran `/tmp/lifeblood-check /tmp/lifeblood` successfully.
+- Initial whole-repository `blood check` was killed by the 16 GiB cgroup (exit 137). Next run resource-conscious verification and the expanded benchmark.

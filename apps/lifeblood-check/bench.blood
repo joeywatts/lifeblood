@@ -36,6 +36,7 @@ priv fn measure(mut c: std.sys.IoChild) needs { std.sys.Clock, std.sys.Stdio, st
     expect(mut c, "total(19)", "=> 38")?
     expect(mut c, ":stats", "stats true")?
     let edits: Vec<u64> = []
+    let answers: Vec<u64> = []
     let reruns: Vec<u64> = []
     let repeat: Vec<u64> = []
     let saves: Vec<u64> = []
@@ -43,10 +44,12 @@ priv fn measure(mut c: std.sys.IoChild) needs { std.sys.Clock, std.sys.Stdio, st
     memory(c, 0)?
     for k in 1u64..1001u64 {
         let command = "fn adjust(x: u64) -> u64 { x + $k }"
+        let start = std.sys.Clock.now()
         let edit = sample(mut c, command, "defined adjust", mut edits)?
         if field(edit, "checks")? != 1 || field(edit, "steps")? != 0 { fail std.sys.io(.Invalid, edit) }
         let want = "=> ${(19+k)*2}"
         let first = ask(mut c, ":run")?
+        answers.push(std.sys.Clock.now()-start)
         if !first.ends_with(" $want") || field(first, "steps")? == 0 { fail std.sys.io(.Invalid, first) }
         let warm = sample(mut c, ":run", want, mut reruns)?
         if field(warm, "words")? != 0 || field(warm, "steps")? == 0 { fail std.sys.io(.Invalid, warm) }
@@ -63,9 +66,36 @@ priv fn measure(mut c: std.sys.IoChild) needs { std.sys.Clock, std.sys.Stdio, st
         if !reply.ends_with(" => 2038") { fail std.sys.io(.Invalid, reply) }
     }
     report("edit", mut edits)?
+    report("edit_to_answer", mut answers)?
     report("rerun", mut reruns)?
     report("identical", mut repeat)?
     report("save", mut saves)?
     report("open", mut opens)?
     std.sys.Stdio.write_out("PASS checks/edit=1 checks/identical=0 warm_words=0 warm_steps>0\n")?
+}
+
+/// Every launch uses an empty store. Measure reopening the same image both
+/// cold here and warm in the editing loop.
+priv fn startups(binary: str, dir: str) needs { std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let launches: Vec<u64> = []
+    let restore: Vec<u64> = []
+    for _round in 0..20 {
+        let begin = std.sys.Clock.now()
+        let c = start(binary, dir)?
+        try {
+            expect(mut c, "", "ready")?
+            launches.push(std.sys.Clock.now()-begin)
+            let t = std.sys.Clock.now()
+            expect(mut c, ":open sample", "opened")?
+            restore.push(std.sys.Clock.now()-t)
+            expect(mut c, ":run", "=> 2038")?
+        } catch {
+            err => { c.abort(); fail err }
+        }
+        c.close_stdin()
+        let status = c.wait()?
+        if !(status is .Code { code: 0 }) { fail std.sys.io(.Invalid, "worker exit") }
+    }
+    report("startup", mut launches)?
+    report("cold_open", mut restore)?
 }

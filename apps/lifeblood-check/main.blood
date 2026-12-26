@@ -34,6 +34,9 @@ priv fn fixture(mut child: std.sys.IoChild, script: str) fails { std.sys.IoError
         "defined adjust", "=> 44", "error", "=> 44", "=> 42", "trap", "=> 42", "=> 42"]
     if lines.len() != replies.len() { fail std.sys.io(.Invalid, "fixture length") }
     for i in 0..lines.len() { expect(mut child, lines[i], replies[i])? }
+    expect(mut child, "let saved = saved + 0", "=> 42")?
+    expect(mut child, "let limit = 18446744073709551615u64", "=> 18446744073709551615")?
+    expect(mut child, "saved", "=> 42")?
     expect(mut child, "fn adjust(", "error")?
     expect(mut child, ":run", "=> 42")?
     expect(mut child, "fn adjust(x: u64) -> u64 { x + 5 }", "defined adjust")?
@@ -50,6 +53,7 @@ priv fn restored(mut c: std.sys.IoChild, path: str, stage: u64) needs { std.sys.
     expect(mut c, ":open $path", "opened")?
     let expected = if stage == 1 { "=> 44" } else { "=> 46" }
     expect(mut c, ":run", expected)?
+    expect(mut c, "limit", "=> 18446744073709551615")?
     expect(mut c, "saved", "=> 42")?
     expect(mut c, "total(19)", expected)?
     for bad in ["lifeblood 1 blood-u64-v1\nexpr 1\n", "lifeblood 2 blood-u64-v1\nend\n",
@@ -57,6 +61,7 @@ priv fn restored(mut c: std.sys.IoChild, path: str, stage: u64) needs { std.sys.
         std.sys.Fs.write_atomic("$path.bad", bad)?
         expect(mut c, ":open $path.bad", "error")?
         expect(mut c, ":run", expected)?
+        expect(mut c, "limit", "=> 18446744073709551615")?
         expect(mut c, "total(19)", expected)?
     }
     if stage == 1 {
@@ -71,12 +76,10 @@ priv fn restored(mut c: std.sys.IoChild, path: str, stage: u64) needs { std.sys.
 priv fn run_stage(binary: str, dir: str, script: str, stage: u64, path: str, bench: bool)
     needs { std.sys.Clock, std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(dir)?
-    let begin = std.sys.Clock.now()
     let c = start(binary, dir)?
     try {
         expect(mut c, "", "ready")?
         if bench {
-            std.sys.Stdio.write_out("startup_ns=${std.sys.Clock.now()-begin}\n")?
             measure(mut c)?
         } else if stage == 0 {
             fixture(mut c, script)?
@@ -88,6 +91,7 @@ priv fn run_stage(binary: str, dir: str, script: str, stage: u64, path: str, ben
     c.close_stdin()
     let status = c.wait()?
     if !(status is .Code { code: 0 }) { fail std.sys.io(.Invalid, "worker exit") }
+    if bench { startups(binary, dir)? }
 }
 
 pub fn main() -> u8 {

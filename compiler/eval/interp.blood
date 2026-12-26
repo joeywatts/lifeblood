@@ -2712,7 +2712,7 @@ priv fn eval_run_with_bridge<C: EvalDeadline>(m: compiler.BirModule, index: Vec<
     let orig_const_stack = clk.const_stack.len()
     let orig_const_marks = clk.const_marks.len()
     let orig_const_bank_marks = clk.const_bank_marks.len()
-    defer {
+    defer { if bridge.suspended.len() == 0 {
         while clk.const_stack.len() > orig_const_stack {
             let top = clk.const_stack.len() - 1u64
             let ck = clk.const_stack[top].to_u64()
@@ -2721,7 +2721,7 @@ priv fn eval_run_with_bridge<C: EvalDeadline>(m: compiler.BirModule, index: Vec<
         }
         if clk.const_marks.len() > orig_const_marks { clk.const_marks.truncate(orig_const_marks) }
         if clk.const_bank_marks.len() > orig_const_bank_marks { clk.const_bank_marks.truncate(orig_const_bank_marks) }
-    }
+    } }
     if bc_gap(bc, entry) is Option.Some(what) { fail Gap { what } }
     let entered_const = false
     let entry_ck = 0u64
@@ -2747,7 +2747,7 @@ priv fn eval_run_with_bridge<C: EvalDeadline>(m: compiler.BirModule, index: Vec<
         clk.step_pools.push(base_left)
         clk.step_synced = base_left
     }
-    defer {
+    defer { if bridge.suspended.len() == 0 {
         step_pools_flush(mut clk)
         let rem_seeded = if seeded_step && orig_step_pools < clk.step_pools.len() { clk.step_pools[orig_step_pools] } else { NO_LIMIT }
         if clk.step_chain.len() > orig_step_chain { clk.step_chain.truncate(orig_step_chain) }
@@ -2764,9 +2764,9 @@ priv fn eval_run_with_bridge<C: EvalDeadline>(m: compiler.BirModule, index: Vec<
         clk.harness_tape = orig_harness_tape
         clk.harness_rng = orig_harness_rng
         clk.lent_bytes = orig_lent_bytes
-    }
+    } }
     let (orig_copy_chain, orig_copy_pools, orig_copy_free) = heap_copies_mark(h)
-    defer heap_copies_exit_all(mut h, orig_copy_chain, orig_copy_pools, move orig_copy_free)
+    defer { if bridge.suspended.len() == 0 { heap_copies_exit_all(mut h, orig_copy_chain, orig_copy_pools, move orig_copy_free) } }
     let pool: Vec<EvalFrame> = []
     let fib = fibers_for_bc_seeded(m, mut bc, fiber_seed)
     fib.alloc_floor = orig_alloc_pools; fib.step_floor = orig_step_pools; fib.copy_floor = orig_copy_pools
@@ -2785,8 +2785,15 @@ priv fn eval_run_with_bridge<C: EvalDeadline>(m: compiler.BirModule, index: Vec<
     }
     let _ = heap_copies_enter(mut h, eval_copy_cap(m, entry))
     let gc_guard = heap_gc_enter(mut h, clk, entry_hmk)
-    defer heap_gc_leave(mut h, gc_guard)
-    let pc = EvalPc {}; let stack: Vec<EvalResume> = []
+    defer { if bridge.suspended.len() == 0 { heap_gc_leave(mut h, gc_guard) } }
+    eval_drive(m, index, mut h, hosts, mut cap, mut bc, mut clk, mut cov, mut deadline, mut bridge,
+        entered_const, entry_ck, move pool, move fib, move f, EvalPc {}, [])?
+}
+
+/// The live path can take ownership of the private heap and its open scopes.
+/// A resume enters here, after entry binding and budget setup.
+priv fn eval_drive<C: EvalDeadline>(m: compiler.BirModule, index: Vec<Option<u32>>, mut h: Heap, hosts: MetaHostTable, mut cap: TraceCapture, mut bc: ByteCode, mut clk: EvalClock, mut cov: EdgeCoverage, mut deadline: C, mut bridge: LiveBridge,
+    entered_const: bool, entry_ck: u64, move pool: Vec<EvalFrame>, move fib: Fibers, move f: EvalFrame, move pc: EvalPc, move stack: Vec<EvalResume>) -> EvalAnswer fails { Trap, Gap } {
     loop {
         let depth = stack.len() | (fib.cur.to_u64() << 32)
         sync_clock_harness(fib, mut clk)
@@ -2856,7 +2863,8 @@ priv fn eval_run_with_bridge<C: EvalDeadline>(m: compiler.BirModule, index: Vec<
                             if live {
                                 let slot = eval_at(f, dst)?
                                 let answer = live_request_index(mut bridge, m, h, func, vals)?
-                                eval_put(mut f, slot, .Bits(answer))
+                                if bridge.pending is .Some(_) { bridge.slot = slot }
+                                else { eval_put(mut f, slot, .Bits(answer)) }
                                 false
                             } else if tape_pick(m, h, mut fib, func, vals, mut cap)? is Option.Some(v) {
                                 let dst_i = eval_at(f, dst)?
@@ -3046,6 +3054,14 @@ priv fn eval_run_with_bridge<C: EvalDeadline>(m: compiler.BirModule, index: Vec<
                 pool.push(move f); pc = saved.pc; f = move saved.caller; false
             }
         } }
+        if bridge.pending is .Some(_) {
+            // The call has advanced pc and released its temporary argument loans.
+            if entered_const || clk.const_stack.len() != 0 || fib.all.len() != 0 {
+                fail Gap { what: "reflection requires a single live computation" }
+            }
+            bridge.suspended.push(LiveStack { f, pc, stack, fib, pool, slot: bridge.slot })
+            return EvalAnswer { value: .Unit, steps: clk.steps }
+        }
         if !gives_way { continue }
         let next = fiber_pick(mut fib) ?? fail fiber_deadlock(m, fib, f, pc, stack, clk, h, mut cap)
         if next == fib.cur { continue }
@@ -3082,7 +3098,6 @@ priv fn eval_run_with_bridge<C: EvalDeadline>(m: compiler.BirModule, index: Vec<
         continue
     }
 }
-
 
 /// Whether `reg` of function (or const initializer) `func` is borrowed under its counted ownership,
 /// as native `reg_is_borrowed` reads it; a function with no counted plan borrows nothing.

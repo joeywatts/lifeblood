@@ -1,0 +1,38 @@
+namespace blood.eval
+
+priv fn live_test_module() -> compiler.BirModule {
+    let call = interp_block(0, [.Call { dst: 0, callee: 1, args: [] }], interp_ret(0))
+    let leaf = interp_block(0, [interp_u(0, 42)], interp_ret(0))
+    let m = interp_module([interp_function(0, [call], [0], [], []), interp_function(1, [leaf], [0], [], [])])
+    m.refs = [interp_callee("live.entry"), interp_callee("live.callback")]
+    move m
+}
+
+test "live resume preserves callback indices across link order changes" {
+    let old = live_test_module()
+    let m = live_test_module()
+    m.functions.swap(0, 1)
+    assert eval_module_entry(m)? == 1
+    live_align(mut m, old)?
+    assert eval_module_entry(m)? == 0
+    assert bc_symbol_of(m, 1) == bc_symbol_of(old, 1)
+}
+
+test "live resume rejects missing and ambiguous targets" {
+    let old = live_test_module()
+    let m = live_test_module()
+    m.refs[1] = interp_callee("live.other")
+    assert (try live_align(mut m, old)).ok() is .None
+    m.refs[1] = interp_callee("live.entry")
+    assert (try live_align(mut m, old)).ok() is .None
+}
+
+test "live resume rejects a different call at the same saved instruction" {
+    let old = live_test_module()
+    let m = live_test_module()
+    let frame = eval_frame_with([.Unit], [], 0, 0)
+    let pc = EvalPc { ip: 1 }
+    live_check_pc(old, m, frame, pc)?
+    m.functions[0].function.blocks[0].insts[0].op = .Call { dst: 0, callee: 0, args: [] }
+    assert (try live_check_pc(old, m, frame, pc)).ok() is .None
+}

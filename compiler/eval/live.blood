@@ -1,4 +1,4 @@
-/// Keep the executable, index and lazy bytecode together. No heap survives a run.
+/// Keep the executable, index and lazy bytecode together. The run owns its heap across suspensions.
 /// Uses the private VM interface in eval/interp.blood, MIT.
 namespace blood.eval
 
@@ -6,6 +6,7 @@ pub struct LiveProgram {
     priv module: compiler.BirModule
     priv callees: Vec<Option<u32>>
     priv bc: ByteCode
+    priv resume: Vec<LiveContinuation> = []
     priv bridge: LiveBridge = LiveBridge {}
 }
 
@@ -21,6 +22,7 @@ pub fn live_program(move m: compiler.BirModule) -> LiveProgram {
 pub struct LiveResult {
     pub source: str
     pub tree: str
+    priv suspended: Vec<LiveContinuation> = []
     pub request: Option<LiveRequest> = .None
 }
 
@@ -185,9 +187,9 @@ priv fn live_edit(h: Heap, v: Val) -> LiveResult fails { Gap } {
     }
 }
 
-/// Execute one type-checked entry. No guest heap reference escapes.
+/// Advance one entry until a compiler request or completion. Report segment costs.
 pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>, ops: Vec<str>, boolean: bool, general: bool = false, edit_at: Option<u64> = .None) -> (LiveResult, u64, u64) fails { Gap, Trap } {
-    let entry = p.module.entry
+    let entry = eval_module_entry(p.module)?
     let h = heap_new()
     let budget = Budget { max_steps: 100000 }
     heap_copies_bound(mut h, budget)
@@ -199,17 +201,24 @@ pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>,
     let args: Vec<Val> = []
     if edit_at is .Some(i) { args.push(.Bits(i)) }
     p.bridge.pending = .None
-    let result = try {
+    let start = 0u64
+    let result = if p.resume.len() != 0 {
+        let saved = p.resume.pop() ?? fail Gap { what: "missing continuation" }
+        h = move saved.heap
+        clk = move saved.clock
+        start = clk.steps
+        let run = move saved.run
+        eval_drive(p.module, p.callees, mut h, meta_hosts_empty(), mut cap, mut p.bc, mut clk, mut cov, mut deadline, mut p.bridge,
+            false, 0, move run.pool, move run.fib, move run.f, run.pc, move run.stack)?
+    } else {
         eval_run_with_bridge(p.module, p.callees, entry, args, mut h,
             meta_hosts_empty(), mut cap, mut p.bc, mut clk, mut cov, mut deadline, FIBER_SEED, mut p.bridge)?
-    } catch {
-        Gap { what } => {
-            if p.bridge.pending is .Some(_) {
-                return (LiveResult { source: "", tree: "", request: p.bridge.pending.clone() }, p.bc.words.len() - before, clk.steps)
-            }
-            fail Gap { what }
-        }
-        _ => ?
+    }
+    if p.bridge.pending is .Some(_) {
+        let run = p.bridge.suspended.pop() ?? fail Gap { what: "missing suspended frame" }
+        let steps = clk.steps - start
+        let saved = LiveContinuation { heap: move h, clock: move clk, run }
+        return (LiveResult { source: "", tree: "", request: p.bridge.pending.clone(), suspended: [move saved] }, p.bc.words.len() - before, steps)
     }
     let count = 0u64
     let value = if edit_at is .Some(_) { live_edit(h, result.value)? } else if general {
@@ -231,5 +240,5 @@ pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>,
         let n = eval_bits(result.value)?
         LiveResult { source: "${n}u64", tree: "$n" }
     }
-    (move value, p.bc.words.len() - before, result.steps)
+    (move value, p.bc.words.len() - before, result.steps - start)
 }

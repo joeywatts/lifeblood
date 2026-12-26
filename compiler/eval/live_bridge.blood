@@ -1,4 +1,4 @@
-/// Only copied trees and edits cross VM runs. No CellId survives a replay.
+/// The driver sees owned requests. Suspended registers and heap stay in eval.
 namespace blood.eval
 
 @derive(Eq)
@@ -18,6 +18,8 @@ pub struct LiveRequest {
 priv struct LiveBridge {
     priv calls: Vec<Option<u64>> = []
     priv known: Vec<LiveRequest> = []
+    priv slot: u64 = 0
+    priv suspended: Vec<LiveStack> = []
     priv pending: Option<LiveRequest> = .None
 }
 
@@ -56,5 +58,5 @@ priv fn live_request_index(mut b: LiveBridge, m: compiler.BirModule, h: Heap, fu
     let request = LiveRequest { family, term, rewrite, changes }
     for i in 0..b.known.len() { if b.known[i] == request { return i } }
     b.pending = .Some(move request)
-    fail Gap { what: "live compiler request" }
+    0
 }

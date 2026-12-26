@@ -1,0 +1,16 @@
+struct Movie { minutes: u64, title: str }
+let film: Code<Movie> = quote { Movie { minutes: 98, title: "Moon" } }
+let title: Code<str> = quote { $film.title.clone() }
+eval(title)
+let fallback: Code<u64> = quote { 0 }
+macro duration(m: Code<Movie>) -> Code<u64> { quote { $m.minutes } }
+let length = duration(film)
+inspect(length)
+eval(length)
+:expand duration!(film)
+duration!(Movie { minutes: 50, title: "Sun" })
+fn original(x: Code<u64>) -> Code<Movie> { match x { quote { $m.minutes } => m.clone(), _ => quote { Movie { minutes: 0, title: "unknown" } } } }
+eval(original(length)).minutes
+let short: Code<bool> = quote { $length < 120 }
+eval(short)
+:save movie.image

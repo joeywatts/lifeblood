@@ -88,6 +88,7 @@ priv fn run_stage(binary: str, dir: str, script: str, stage: u64, path: str, ben
         if !bench {
             expressions(mut c, "$path.code", stage)?
             typed(mut c, "$path.typed", stage)?
+            templates(mut c, "$path.templates", stage)?
         }
     } catch {
         err => { c.abort(); fail err }

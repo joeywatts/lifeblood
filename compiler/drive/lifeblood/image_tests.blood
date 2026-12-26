@@ -58,3 +58,15 @@ test "Lifeblood typed images retain predicates and reject open locals" {
         assert (try live_decode("$LIVE_HEADER\n$row\nend\n")).ok() is .None
     }
 }
+
+test "Lifeblood templates validate the persisted constructor graph" {
+    let schema = "$LIVE_HEADER\ntype u64\nform 0 { 42 }\n"
+    let valid = "${schema}term x LbTree0.Q0\nsyntax 0 x\nend\n"
+    assert live_encode(live_decode(valid)?) == valid
+    for bad in ["term x LbTree0.Q1", "term x LbTree0.Q0()", "term x LbTree0.Q0 + 2",
+                "term x LbTree1.Q0", "value 1 x", "form 0 1 { 42 }"] {
+        assert (try live_decode("$schema$bad\nend\n")).ok() is .None
+    }
+    assert blood.link.vm_heap_covers(["std.rt.str_clone_val", "std.rt.str_free_val", "std.rt.str_equal", "std.rt.str_join"])
+    assert !blood.link.vm_heap_covers(["std.rt.str_equal", "std.rt.print_str"])
+}

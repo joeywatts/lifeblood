@@ -1,0 +1,53 @@
+/// General templates share an image with all earlier fixtures.
+namespace lifeblood_check
+
+priv fn templates(mut c: std.sys.IoChild, path: str, stage: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if stage == 0 {
+        expect(mut c, "struct Movie { minutes: u64, title: str }", "defined Movie")?
+        expect(mut c, "let film: Expr<Movie> = quote { Movie { minutes: 98, title: \"Moon\" } }", "code { Movie { minutes: 98, title: \"Moon\" } }")?
+        expect(mut c, "let title: Code<str> = quote { $$film.title.clone() }", "code { ({ Movie { minutes: 98, title: \"Moon\" } }).title.clone() }")?
+        expect(mut c, "let base: Code<u64> = quote { 7 }", "code { 7 }")?
+        expect(mut c, "macro duration(m: Code<Movie>) -> Code<u64> { quote { $$m.minutes } }", "defined duration")?
+        expect(mut c, "let n = duration(film)", "code { ({ Movie { minutes: 98, title: \"Moon\" } }).minutes }")?
+        expect(mut c, "fn unwrap(x: Code<u64>) -> Code<Movie> { match x { quote { $$m.minutes } => m.clone(), _ => quote { Movie { minutes: 0, title: \"none\" } } } }", "defined unwrap")?
+        expect(mut c, "enum Rating { Good(u64), Bad }", "defined Rating")?
+        expect(mut c, "let rating: Code<Rating> = quote { Rating.Good(42) }", "code { Rating.Good(42) }")?
+        expect(mut c, "let score: Code<u64> = quote { match $$rating { .Good(x) => x, .Bad => 0 } }", "code { match ({ Rating.Good(42) }) { .Good(x) => x, .Bad => 0 } }")?
+        expect(mut c, "eval(score)", "=> 42")?
+        expect(mut c, ":save $path", "saved")?
+        return
+    }
+    expect(mut c, ":open $path", "opened")?
+    expect(mut c, ":run", "=> 42")?
+    expect(mut c, "eval(film).minutes", "=> 98")?
+    expect(mut c, "eval(title)", "=> Moon")?
+    expect(mut c, "eval(title) == \"Moon\"", "=> true")?
+    expect(mut c, "eval(n)", "=> 98")?
+    expect(mut c, "eval(unwrap(n)).minutes", "=> 98")?
+    expect(mut c, "eval(unwrap(base)).minutes", "=> 0")?
+    expect(mut c, "duration!(Movie { minutes: 50, title: \"Sun\" })", "=> 50")?
+    expect(mut c, "let film: Code<Movie> = quote { Movie { minutes: 110, title: \"Sun\" } }", "code { Movie { minutes: 110, title: \"Sun\" } }")?
+    expect(mut c, "eval(n)", "=> 98")?
+    expect(mut c, "eval(duration(film))", "=> 110")?
+    expect(mut c, "let score: Code<str> = quote { 42u64 }", "error")?
+    expect(mut c, ":run", "=> 110")?
+    expect(mut c, "eval(score)", "=> 42")?
+    expect(mut c, "let neg: Code<i64> = quote { -5i64 }", "code { -5i64 }")?
+    expect(mut c, "eval(neg)", "=> -5")?
+    expect(mut c, "let frac: Code<f64> = quote { 1.5 }", "code { 1.5 }")?
+    expect(mut c, "eval(frac)", "=> 1.5")?
+    expect(mut c, "let mix: Code<(i64, bool, f64)> = quote { ($$neg, true, $$frac) }", "code { (({ -5i64 }), true, ({ 1.5 })) }")?
+    expect(mut c, "eval(mix)", "=> (-5, true, 1.5)")?
+    expect(mut c, "struct Box<T> { value: T }", "defined Box")?
+    expect(mut c, "let box: Code<Box<i64>> = quote { Box<i64> { value: $$neg } }", "code { Box<i64> { value: ({ -5i64 }) } }")?
+    expect(mut c, "eval(box).value == -5i64", "=> true")?
+    expect(mut c, "let seq: Code<[u64; 3]> = quote { [10, 20, 30] }", "code { [10, 20, 30] }")?
+    expect(mut c, "eval(seq)", "=> (10, 20, 30)")?
+    expect(mut c, "fn inc(n: u64) -> u64 { n + 1 }", "defined inc")?
+    expect(mut c, "let plus: Code<fn(u64) -> u64> = quote { inc }", "code { inc }")?
+    expect(mut c, "let applied: Code<u64> = quote { let f = $$plus; f(41) }", "code { let f = ({ inc }); f(41) }")?
+    expect(mut c, "eval(applied)", "=> 42")?
+    expect(mut c, "let sum: Code<u64> = quote { let acc = 0u64; for i in 0..4 { acc += i }; acc }", "code { let acc = 0u64; for i in 0..4 { acc += i }; acc }")?
+    expect(mut c, "let answer = eval(sum)", "=> 6")?
+    expect(mut c, "answer", "=> 6")?
+}

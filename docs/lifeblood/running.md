@@ -1,6 +1,6 @@
-# Running Lifeblood M7
+# Running Lifeblood M8
 
-See [resumable compiler calls](resume.md), [guest reflection and headless execution](replay.md), [typed arenas](arena.md), [general templates](templates.md), [typed quotes and patterns](typed.md) and [expressions and macros](expressions.md) for the new session commands and examples.
+See [first-class definitions](definitions.md), [resumable compiler calls](resume.md), [guest reflection and headless execution](replay.md), [typed arenas](arena.md), [general templates](templates.md), [typed quotes and patterns](typed.md) and [expressions and macros](expressions.md) for the new session commands and examples.
 
 Use a trusted Linux checkout, Blood 0.0.23 and Clang 19. From the repository root, run these commands in sequence. Two concurrent builds in one checkout can supersede one another.
 
@@ -13,6 +13,16 @@ blood build --dev lifeblood_check.main -o /tmp/lifeblood-check
 ```
 
 Run `/tmp/lifeblood` for interactive input. It prints `ready` once and reads one command per line. EOF or `:quit` ends the session. Use `:stats` to toggle counters on subsequent replies. The VM budget is 100,000 steps per evaluation, shared across suspensions. The resumes counter counts compiler answers delivered to suspended calls.
+
+## Edit an image from Blood
+
+```sh
+demo=$(mktemp -d)
+/tmp/lifeblood run docs/lifeblood/upgrade.image "$demo/updated.image"
+/tmp/lifeblood run "$demo/updated.image"
+```
+
+The first command saves the checked changes and prints 42. The second runs the new image read-only. The optional destination is replaced only on successful calculation.
 
 ## Run a saved program without a prompt
 

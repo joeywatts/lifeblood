@@ -1,0 +1,6 @@
+lifeblood 4 blood-template-v1
+fn price(x: u64) -> u64 { x + 1 }
+fn bump(a: Arena, n: Node) -> Edit { match n.kind { .Literal("1") => .Number(2), _ => .Keep } }
+fn upgrade() -> u64 { let old = definition("price"); let body = old.arena(); if body.node(body.root).kind is .Binary("+") { let revised = old.rewrite(bump).install(); let bonus = new_definition("fn bonus(x: u64) -> u64 { price(x) * 2 }").install(); bonus.call(19) } else { 0 } }
+expr upgrade()
+end

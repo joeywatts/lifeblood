@@ -1,8 +1,9 @@
 /// Exercise the actual stdin protocol, including failures that cross a VM run.
 namespace lifeblood_check
 
-priv fn start(binary: str, dir: str) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+priv fn start(binary: str, dir: str, image: str = "") -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
     let cmd = std.sys.command(binary)
+    if image != "" { cmd.args.push("run"); cmd.args.push(image.clone()) }
     cmd.cwd = dir.clone()
     std.sys.spawn_io(cmd, std.sys.SpawnOptions {
         stdin: .Pipe, stdout: .Capture, stderr: .Inherit, own_group: true, reset_sigpipe: true
@@ -90,6 +91,7 @@ priv fn run_stage(binary: str, dir: str, script: str, stage: u64, path: str, ben
             typed(mut c, "$path.typed", stage)?
             templates(mut c, "$path.templates", stage)?
             arena_checks(mut c, "$path.arena", stage)?
+            replay_checks(mut c, "$path.replay", stage)?
         }
     } catch {
         err => { c.abort(); fail err }
@@ -97,6 +99,12 @@ priv fn run_stage(binary: str, dir: str, script: str, stage: u64, path: str, ben
     c.close_stdin()
     let status = c.wait()?
     if !(status is .Code { code: 0 }) { fail std.sys.io(.Invalid, "worker exit") }
+    if !bench && stage == 0 {
+        let worker = start(binary, dir, "$path.replay")?
+        worker.close_stdin()
+        try { expect(mut worker, "", "90")? } catch { err => { worker.abort(); fail err } }
+        if !(worker.wait()? is .Code { code: 0 }) { fail std.sys.io(.Invalid, "headless exit") }
+    }
     if bench { startups(binary, dir)? }
 }
 

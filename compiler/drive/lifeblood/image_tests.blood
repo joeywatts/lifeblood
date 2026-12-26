@@ -85,3 +85,34 @@ test "Lifeblood arena snapshot uses the compiler operator spelling and escapes s
     assert lookup.contains("next: 2")
     assert (try blood.parse(lookup)).ok() is .Some(_)
 }
+
+test "live compiler answers distinguish the full request" {
+    let q = blood.eval.LiveRequest { family: 1, term: ".Q0(.Q2)", rewrite: false, changes: [] }
+    let other = q.clone()
+    assert q == other
+    other.family = 0
+    assert q != other
+    other = q.clone()
+    other.term = ".Q0(.Q3)"
+    assert q != other
+    other = q.clone()
+    other.rewrite = true
+    assert q != other
+    other.changes.push(blood.eval.LiveChange { kind: "replace", text: "3" })
+    let changed = other.clone()
+    changed.changes[0].text = "4"
+    assert changed != other
+}
+
+test "guest rewrite needs exactly one edit per node and rejects overlaps" {
+    let a = LiveArena { source: "1 + 2", nodes: [
+        LiveNode { tag: "Binary", lo: 0, hi: 5, parent: 3, children: [1, 2] },
+        LiveNode { tag: "Literal", lo: 0, hi: 1, parent: 0, text: "1" },
+        LiveNode { tag: "Literal", lo: 4, hi: 5, parent: 0, text: "2" }
+    ] }
+    let k = blood.eval.LiveChange { kind: "keep", text: "" }
+    let r = blood.eval.LiveChange { kind: "replace", text: "4" }
+    assert (try arena_apply(a, [k.clone()])).ok() is .None
+    assert (try arena_apply(a, [r.clone(), k.clone(), r.clone()])).ok() is .None
+    assert arena_apply(a, [k, r.clone(), r])? == "(4) + (4)"
+}

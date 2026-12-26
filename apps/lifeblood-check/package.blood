@@ -1,0 +1,7 @@
+Package {
+    name: "lifeblood-check"
+    src: "."
+    entry: "lifeblood_check.main"
+    caps: [.Env, .Fs, .Process, .Stdio]
+    ffi: Ffi { symbols: [] }
+}

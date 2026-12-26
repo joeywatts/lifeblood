@@ -1,0 +1,64 @@
+/// Exercise the actual stdin protocol, including failures that cross a VM run.
+namespace lifeblood_check
+
+priv fn start(binary: str, dir: str) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(binary)
+    cmd.cwd = dir.clone()
+    std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+        stdin: .Pipe, stdout: .Capture, stderr: .Inherit, own_group: true, reset_sigpipe: true
+    })?
+}
+
+priv fn ask(mut child: std.sys.IoChild, line: str) -> str fails { std.sys.IoError } {
+    if line != "" { child.write_all("$line\n")? }
+    let buf = std.bytes.Bytes.new()
+    while buf.len() == 0 || buf.byte(buf.len()-1) != '\n' {
+        if child.read_stdout_within(mut buf, 30000000000)? == 0 || buf.len() > 65536 {
+            fail std.sys.io(.Invalid, line)
+        }
+    }
+    let reply = std.bytes.Bytes.into_str_lossy(move buf)
+    reply.trim().clone()
+}
+
+priv fn expect(mut child: std.sys.IoChild, line: str, want: str) fails { std.sys.IoError } {
+    let got = ask(mut child, line)?
+    if got != want && !(want == "error" && got.starts_with("error ")) {
+        fail std.sys.io(.Invalid, "$line expected $want got $got")
+    }
+}
+
+priv fn fixture(mut child: std.sys.IoChild, script: str) fails { std.sys.IoError } {
+    let lines = std.text.split(script.trim(), "\n")
+    let replies: Vec<str> = ["defined divide", "defined adjust", "defined total", "=> 42", "=> 42", "=> 42",
+        "defined adjust", "=> 44", "error", "=> 44", "=> 42", "trap", "=> 42", "=> 42"]
+    if lines.len() != replies.len() { fail std.sys.io(.Invalid, "fixture length") }
+    for i in 0..lines.len() { expect(mut child, lines[i], replies[i])? }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemEnv, std.os.Libc, std.sys.SystemProcess, std.sys.SystemFs, std.sys.SystemStdio } {
+        try {
+            let args = std.os.args()
+            if args.len() != 1 { std.os.print("pass absolute worker path\n")?; return 2 }
+            let script = std.sys.Fs.read_text("docs/lifeblood/session.live")?
+            let dir = std.os.temp_dir("/tmp", "session")?
+            defer { let _ = (try std.os.remove_all(dir)).ok() }
+            let c = start(args[0], dir)?
+            try {
+                expect(mut c, "", "ready")?
+                fixture(mut c, script)?
+            } catch {
+                err => { c.abort(); fail err }
+            }
+            c.close_stdin()
+            let status = c.wait()?
+            if !(status is .Code { code: 0 }) { return 1 }
+            std.os.print("PASS session\n")?
+            0u8
+        } catch {
+            std.sys.IoError { path, .. } => { let _ = try std.os.print("FAIL $path\n"); 1u8 }
+            _ => 1u8
+        }
+    }
+}

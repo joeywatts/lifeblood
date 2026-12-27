@@ -310,6 +310,7 @@ priv fn submit_source(mut s: LiveSession, input: str, mut stats: LiveMetrics) ->
             live_expose(mut draft, name)?
             LiveOutcome.Exposed(name.clone())
         }
+        check_closures(draft, s.objects, .None, true)?
         let p = live_prepare(mut s, draft, mut stats)?
         s.last = [move p]
         publish_image(mut s, move draft)
@@ -323,6 +324,7 @@ priv fn submit_source(mut s: LiveSession, input: str, mut stats: LiveMetrics) ->
     }
     if saved is .Some(binding) {
         live_put(mut draft.values, binding.before, binding.after)?
+        check_closures(draft, s.objects, .None, true)?
         let p = live_prepare(mut s, draft, mut stats)?
         s.last = [move p]
         publish_image(mut s, move draft)
@@ -334,8 +336,10 @@ priv fn submit_source(mut s: LiveSession, input: str, mut stats: LiveMetrics) ->
     draft.boolean = false
     let strict = false
     let only_code = false
-    if line.starts_with("let ") {
-        let pair = std.text.split_once(line[4..line.len], "=") ?? fail live_error("expected =")
+    let migrate = line.starts_with("migrate ")
+    if line.starts_with("let ") || migrate {
+        let start = if migrate { 8u64 } else { 4u64 }
+        let pair = std.text.split_once(line[start..line.len], "=") ?? fail live_error("expected =")
         key = pair.before.trim()
         if (try std.text.split_once(key, ":")).ok() is .Some(ann) {
             draft.result = live_code_type(mut draft, ann.after.trim())?
@@ -348,10 +352,11 @@ priv fn submit_source(mut s: LiveSession, input: str, mut stats: LiveMetrics) ->
         }
         if key == "" { fail live_error("expected name") }
         line = pair.after.trim()
-        if !strict && lexical_definition(mut s, mut draft, key, line, mut stats)? {
+        if !strict && lexical_definition(mut s, mut draft, key, line, migrate, mut stats)? {
             publish_image(mut s, move draft)
             return .Defined(key.clone())
         }
+        if migrate { fail live_error("expected a closure migration") }
     }
     if line.starts_with("inspect(") && line.ends_with(")") {
         line = line[8..line.len-1].trim()
@@ -392,6 +397,7 @@ priv fn submit_source(mut s: LiveSession, input: str, mut stats: LiveMetrics) ->
     if key != "" {
         let data = if draft.result is .Some(_) { value.source.clone() } else if draft.code { "quote { ${value.source} }" } else { value.tree.clone() }
         live_put(mut draft.values, key, data)?
+        check_closures(draft, s.objects, .None, true)?
         draft.body = key.clone()
         p = live_prepare(mut s, draft, mut stats)?
     }

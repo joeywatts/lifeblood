@@ -46,3 +46,65 @@ test "escaping borrowed callbacks and failed lexical writes leave the image unto
         assert s.snapshot()? == data
     }
 }
+
+test "editing a running counter retains its original shared cell and rejects broken revisions" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        defer s.close()
+        assert s.submit("seed", "let n = 0").outcome is .Number(0)
+        assert s.submit("tick", "let tick = { => n = n + 1 }").outcome is .Defined(_)
+        assert s.submit("read", "let current = { => n }").outcome is .Defined(_)
+        assert s.submit("one", "tick()").outcome is .Number(1)
+        assert s.submit("two", "tick()").outcome is .Number(2)
+        assert s.submit("three", "tick()").outcome is .Number(3)
+        assert s.submit("shadow", "let n = 100").outcome is .Number(100)
+        assert s.submit("entry", "true").outcome is .Flag(true)
+        assert s.submit("edit", "let tick = { => n = n + 10 }").outcome is .Defined(_)
+        assert s.submit("thirteen", "tick()").outcome is .Number(13)
+        assert s.submit("alias", "current()").outcome is .Number(13)
+        let saved = s.snapshot()?
+        for edit in [
+            "let tick = { => n = n + false }",
+            "let tick = { => n + 1 }",
+            "let tick = { by: u64 => n = n + by }",
+            "fn lbLexical_tick(n: bool) -> u64 { if n { 1 } else { 0 } }"
+        ] {
+            assert s.submit("bad", edit).outcome is .Error { .. }
+            assert s.snapshot()? == saved
+        }
+        assert s.rerun().outcome is .Flag(true)
+        assert s.submit("again", "tick()").outcome is .Number(23)
+        assert s.submit("other", "n").outcome is .Number(100)
+    }
+}
+
+test "explicit lexical migration extends captures atomically and survives reopening" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        defer s.close()
+        assert s.submit("n", "let n = 3").outcome is .Number(3)
+        assert s.submit("tick", "let tick = { => n = n + 1 }").outcome is .Defined(_)
+        assert s.submit("step", "let step = 10").outcome is .Number(10)
+        let before = s.snapshot()?
+        for edit in [
+            "let tick = { => n = n + step }",
+            "migrate missing = { => n = n + step }",
+            "migrate tick = { => step = n + step }",
+            "migrate tick = { b: bool => n = if b { n + step } else { n } }"
+        ] {
+            assert s.submit("bad", edit).outcome is .Error { .. }
+            assert s.snapshot()? == before
+        }
+        assert s.submit("add", "migrate tick = { => n = n + step }").outcome is .Defined(_)
+        assert s.submit("bump", "let bump = { => step = step + 1 }").outcome is .Defined(_)
+        assert s.submit("run", "tick()").outcome is .Number(13)
+        let data = s.snapshot()?
+        let t = LiveSession.create()?
+        defer t.close()
+        assert t.restore("data", data).outcome is .Restored
+        assert t.snapshot()? == data
+        assert t.submit("bump", "bump()").outcome is .Number(11)
+        assert t.submit("drop", "migrate tick = { => n = n + 1 }").outcome is .Error { .. }
+        assert t.submit("tick", "tick()").outcome is .Number(24)
+    }
+}

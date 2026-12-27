@@ -48,7 +48,7 @@ priv fn lifted_source(target: str, env: Vec<str>, args: Vec<str>, result: str, b
     "fn ${target}(${std.text.join(params, ", ")}) -> $result { $body }"
 }
 
-priv fn lexical_definition(mut s: LiveSession, mut draft: LiveImage, key: str, src: str, mut stats: LiveMetrics) -> bool
+priv fn lexical_definition(mut s: LiveSession, mut draft: LiveImage, key: str, src: str, migrate: bool, mut stats: LiveMetrics) -> bool
     needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
     if !src.starts_with("{") { return false }
     let cur = blood.ParseCursor { tokens: blood.parse_lex(src) ?? fail live_error("invalid block"), pos: 0 }
@@ -60,10 +60,15 @@ priv fn lexical_definition(mut s: LiveSession, mut draft: LiveImage, key: str, s
         fail live_error("invalid closure binding")
     }
     let target = "lbLexical_$key"
-    if s.objects.root(key) is .Some(_) { fail live_error("closure root in use") }
+    let root_id = s.objects.root(key)
+    if migrate && root_id is .None { fail live_error("migration requires an existing closure") }
     for item in draft.functions {
-        if item.before == key || item.before == target { fail live_error("closure name in use") }
+        if item.before == key || (item.before == target && root_id is .None) { fail live_error("closure name in use") }
     }
+    // A declaration preserves the type of the previous rerun entry.
+    draft.code = s.image.code
+    draft.result = s.image.result
+    draft.boolean = s.image.boolean
     let args: Vec<str> = []
     let names: Vec<str> = []
     for p in params {
@@ -91,6 +96,23 @@ priv fn lexical_definition(mut s: LiveSession, mut draft: LiveImage, key: str, s
     }
     let candidates: Vec<str> = []
     let indices: Vec<u64> = []
+    let captures: Vec<lifeblood.Capture> = []
+    let writeback: Option<u64> = .None
+    if root_id is .Some(id) {
+        let old = s.objects.binding(id) ?? fail live_error("closure root in use")
+        if id != key || old.target != target { fail live_error("closure root in use") }
+        // Resolve old free names from the installed declaration, even when
+        // the prompt now holds a different generation of the same name.
+        let c = check_binding(s.image, old)?
+        for i in 0..old.captures.len() {
+            let name = c.parameter_names[i]
+            if names.contains(name) { fail live_error("argument shadows existing capture") }
+            names.push(name.clone())
+            candidates.push("$name: ${c.parameter_types[i]}")
+            if name == update { writeback = .Some(i) }
+        }
+        captures = old.captures.clone()
+    }
     for i in 0..draft.values.len() {
         let item = draft.values[i]
         if item.before == key || item.before == target { fail live_error("closure name in use") }
@@ -106,21 +128,30 @@ priv fn lexical_definition(mut s: LiveSession, mut draft: LiveImage, key: str, s
     let _ = live_function(mut draft, lifted_source(target, candidates, args, result, text))?
     let arena = arena_snapshot(mut s, draft, target, mut stats)?
     let objects = s.objects.clone()
-    let env: Vec<str> = []
-    let captures: Vec<lifeblood.Capture> = []
-    let writeback: Option<u64> = .None
+    let retained = captures.len()
+    let env = candidates.slice(0, retained)
+    for i in 0..retained {
+        if writeback != .Some(i) && !arena.parameters.contains(i) { fail live_error("cannot drop a capture") }
+    }
     for i in 0..indices.len() {
         let j = indices[i]
         let name = draft.values[j].before.clone()
         if name == update { writeback = .Some(captures.len()) }
-        else if !arena.parameters.contains(i) { continue }
-        env.push(candidates[i].clone())
+        else if !arena.parameters.contains(retained + i) { continue }
+        if root_id is .Some(_) && !migrate { fail live_error("new captures require migrate") }
+        env.push(candidates[retained + i].clone())
         captures.push(lexical_cell(mut objects, mut draft.values[j])?)
     }
     if update != "" && writeback is .None { fail live_error("writeback needs a captured scalar") }
     let _ = live_function(mut draft, lifted_source(target, env, args, result, text))?
-    bind_function(draft, mut objects, key, target, captures, writeback)?
-    objects.bind(key, key) ?? fail live_error("cannot retain closure")
+    let b = function_binding(draft, target, captures, writeback)?
+    if root_id is .Some(_) {
+        objects.migrate_binding(key, b) ?? fail live_error("incompatible closure edit")
+    } else {
+        objects.insert_binding(key, b) ?? fail live_error("invalid closure binding")
+        objects.bind(key, key) ?? fail live_error("cannot retain closure")
+    }
+    check_closures(draft, objects, .None, true)?
     let p = live_prepare(mut s, materialized_image(draft, objects)?, mut stats)?
     s.objects = move objects
     s.last = [move p]

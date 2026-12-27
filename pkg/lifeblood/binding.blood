@@ -47,14 +47,35 @@ priv fn capture_values(g: Graph, b: Binding) -> Vec<Value> fails { Error } {
     move values
 }
 
-pub fn Graph.insert_binding(mut g: Graph, id: str, b: Binding) fails { Error } {
+priv fn binding_object(g: Graph, id: str, b: Binding) -> Object fails { Error } {
     let _ = capture_values(g, b)?
     let descriptor = Descriptor { fields: [c.field.clone() for c in b.captures], contract: b.contract.clone(), writeback: b.writeback }
     let edges: Vec<Value> = [.Ref(c.object.clone()) for c in b.captures]
-    g.insert(Object { id: id.clone(), schema: BINDING_SCHEMA, fields: [
+    Object { id: id.clone(), schema: BINDING_SCHEMA, fields: [
         Field { name: "target", value: .Text(b.target.clone()) },
         Field { name: "descriptor", value: .Text(std.json.encode(descriptor)) }
-    ], element: .Some(.Ref), items: edges })?
+    ], element: .Some(.Ref), items: edges }
+}
+
+pub fn Graph.insert_binding(mut g: Graph, id: str, b: Binding) fails { Error } {
+    let object = binding_object(g, id, b)?
+    g.insert(object)?
+}
+
+/// Extend the captured prefix in place. Existing edges, writeback and the
+/// caller's argument, result and service contract must survive unchanged.
+pub fn Graph.migrate_binding(mut g: Graph, id: str, b: Binding) fails { Error } {
+    let old = g.binding(id)?
+    let object = binding_object(g, id, b)?
+    let n = old.captures.len()
+    let m = b.captures.len()
+    if old.target != b.target || old.writeback != b.writeback || old.contract.native != b.contract.native ||
+        old.contract.result != b.contract.result || m < n || b.captures.slice(0, n) != old.captures ||
+        old.contract.params.slice(n, old.contract.params.len()) != b.contract.params.slice(m, b.contract.params.len()) {
+        fail .Incompatible
+    }
+    let i = object_index(g, id) ?? fail .Missing
+    g.objects[i] = move object
 }
 
 pub fn Graph.binding(g: Graph, id: str) -> Binding fails { Error } {
@@ -75,13 +96,9 @@ pub fn Graph.binding(g: Graph, id: str) -> Binding fails { Error } {
     move b
 }
 
-pub fn Graph.bindings(g: Graph, extra: Option<str> = .None) -> Vec<Binding> fails { Error } {
+pub fn Graph.bindings(g: Graph, extra: Option<str> = .None, resident: bool = false) -> Vec<Binding> fails { Error } {
     let out: Vec<Binding> = []
-    let roots = g.roots()
-    if extra is .Some(id) { roots.push(Root { name: id.clone(), id: id.clone() }) }
-    for obj in reachable_from(g, roots)? {
-        if obj.schema == BINDING_SCHEMA { out.push(g.binding(obj.id)?) }
-    }
+    for id in environment_ids(g, BINDING_SCHEMA, extra, resident)? { out.push(g.binding(id)?) }
     move out
 }
 

@@ -1,5 +1,7 @@
 # Lifeblood
 
+[Roadmap after M12](roadmap.md) · [M13 embedding handoff](m13.md) · [Blood Flavored Markdown](bfm.md)
+
 Proposed direction for the fork · [First milestone and handoff](milestone.md) · [Build and run](running.md) · [Progress](progress.md) · [M2 expressions and macros](expressions.md) · [M3 typed quotes](typed.md) · [M4 general templates](templates.md) · [M5 typed arenas](arena.md) · [M6 guest reflection](replay.md) · [M7 resumable calls](resume.md) · [M8 live definitions](definitions.md) · [M9 typed function references](references.md) · [M10 runtime signatures](signatures.md) · [M11 resolved types and effectful calls](effects.md) · [M12 first-class effectful handles](handles.md)
 
 Lifeblood explores a live, image-based Blood environment. Keep the compiler running. Edit a definition while its callers exist. Inspect the result, recover from a bad edit, close the process and come back to the same work. Preserve Blood's checking, ownership and effect rules throughout.
@@ -31,7 +33,7 @@ Keep three lifetimes distinct.
 
 Compile a candidate revision separately. Publish its user-visible state only after it succeeds. The compiler may retain useful query work from a rejected attempt. Publication cannot undo external effects, so the first release handles only pure computations.
 
-## Where this leads
+## Original direction
 
 1. **Resume a calculation.** Prove live replacement, recovery and cross-process restore with small numeric programs.
 2. **Resume a program as a value.** Add first-class quoted expressions, structural matching and transformations in guest Blood. Save a tree, restore it, edit it and call a redefined function through it. Give references persistent identities independent of VM ordinals.

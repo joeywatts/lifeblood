@@ -1,4 +1,8 @@
-# M1 progress
+# Lifeblood progress
+
+M12 was pushed to origin at `300f11d2`. [Roadmap after M12](roadmap.md) · [Proposed M13 handoff](m13.md) · [BFM application](bfm.md)
+
+## M1 starting point
 
 Local work on lifeblood/m1. Starting commit e91bd4df. Each entry names its parent revision and the commands run from the repository root. Blood 0.0.23 (#304e45c1), Clang 19, Linux x86-64.
 

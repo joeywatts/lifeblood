@@ -161,3 +161,9 @@ Next is M14. Exercise a typed native provider with structured inputs, a recordin
 [Object contract and restart procedure](objects.md). Ran `blood test .`, `blood check .` and `blood lint .` on an isolated copy of pkg/lifeblood. Three package tests passed. A separate harness exercised the host painting round trip and public constructor from a second namespace. The full host save and restore commands exercise the same graph alongside the prepared M13 entry.
 
 The package uses a flat object table with linear lookup and a canonical JSON record. Reference targets are dynamically typed. Unsupported migrations and dangling reachable edges fail. The next case is restoring two callable environments that share one mutable object.
+
+## M17 · Reactive views
+
+The [headless BFM check](views.md) changed width from 3 to 7. After three refresh passes the preview and label had each evaluated twice, the shared width twice and the independent color once. The encoded painting stayed byte-identical across refreshes. Tests also covered conditional read replacement, cycle recovery, missing and mistyped inputs, root rebinding and restored graphs.
+
+Blood 0.0.23 (#304e45c1) ran all six tests in a fresh standalone copy of the M15 and M17 package files with `blood test .`. All passed uncached. `blood check .` passed and `blood lint .` reported zero findings. Views are host projections with on-demand validation. The next case is bounded inspection of a brush with a back edge to its painting.

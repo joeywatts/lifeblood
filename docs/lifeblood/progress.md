@@ -161,3 +161,5 @@ Next is M14. Exercise a typed native provider with structured inputs, a recordin
 [Native services](embedding.md#m14--native-services) use a scoped Blood provider for each host-enabled submission or rerun. The guest sends a bounded operation name and four unsigned fields and receives a number. The headless test checks provider substitution, failure, denied calls, cleanup and restore without grants. External side effects survive later errors. A generic object ABI and untrusted execution remain outside this milestone.
 
 On Blood 0.0.23 (#304e45c1) with Clang 19, the three existing runtime tests passed with `blood test --db /tmp/lifeblood-m2-db compiler/drive/lifeblood/runtime_tests.blood`. The new direct case runs with `blood test --dev -k 'editable brush' compiler/drive/lifeblood/runtime_tests.blood`.
+
+The dedicated editable brush case passed (1 executed) after fixing the test to consume its linear recording mutex even on failure. The test checks provider substitution, cleanup, failure, repeated calls and default denial after restore.

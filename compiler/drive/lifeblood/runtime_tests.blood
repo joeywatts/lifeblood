@@ -117,8 +117,9 @@ priv fn run_brush(log: std.sync.Mutex<StrokeLog>) needs { std.os.Libc, std.sys.F
 test "editable brush calls scoped native providers without replay or persisted authority" {
     provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
         let log = std.sync.Mutex.new(StrokeLog {})
-        run_brush(log)?
+        let completed = (try run_brush(log)).ok()
         let state = std.sync.Mutex.into_inner(move log)
+        assert completed is .Some(_)
         assert state.releases == 3 && state.commands.len() == 4
         let first = blood.eval.LiveArgs { a: 7, b: 8, c: 4, d: 42 }
         let last = blood.eval.LiveArgs { a: 7, b: 8, c: 9, d: 42 }

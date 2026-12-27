@@ -4,10 +4,10 @@ Run the [closure host](closures.md) in two processes after the [initial load](em
 
 ```sh
 blood test pkg/lifeblood/inspection_tests.blood compiler/drive/lifeblood/closure_tests.blood
-blood build --dev lifeblood_host.closure_main -o /tmp/lifeblood-closure
+blood build --dev lifeblood_host.main -o /tmp/lifeblood-closure
 dir=$(mktemp -d)
-/tmp/lifeblood-closure save "$dir/brush.image"
-/tmp/lifeblood-closure inspect "$dir/brush.image"
+/tmp/lifeblood-closure brush save "$dir/brush.image"
+/tmp/lifeblood-closure brush inspect "$dir/brush.image"
 ```
 
 The [inspect command](../../apps/lifeblood-host/closure.blood) opens the pen root, prints the current guest definition of `brush`, changes the captured color from 1 to 2 and verifies the next stroke through the marker uses 2 and wraps to 0. The command leaves the file alone.

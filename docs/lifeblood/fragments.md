@@ -4,10 +4,10 @@ The [headless host](../../apps/lifeblood-host/closure.blood) draws once, then ex
 
 ```sh
 blood test pkg/lifeblood/fragment_tests.blood compiler/drive/lifeblood/fragment_tests.blood
-blood build --dev lifeblood_host.closure_main -o /tmp/lifeblood-closure
+blood build --dev lifeblood_host.main -o /tmp/lifeblood-closure
 dir=$(mktemp -d)
-/tmp/lifeblood-closure export "$dir/pen.fragment"
-/tmp/lifeblood-closure import "$dir/pen.fragment"
+/tmp/lifeblood-closure brush export "$dir/pen.fragment"
+/tmp/lifeblood-closure brush import "$dir/pen.fragment"
 ```
 
 Expect `exported pen next=1` and `imported pen color=1 next=2`. The painting and marker remain behind. The marker shares the pen's palette in the original document, but the palette has no edge back to the marker.

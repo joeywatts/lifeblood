@@ -32,7 +32,12 @@ priv enum SessionAction { Submit, Rerun, Restore }
 /// Each session has its own disposable store and resident compiler.
 pub fn LiveSession.create() -> LiveSession
     needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { LiveFault } {
-    let dir = std.os.temp_dir("/tmp", "lifeblood") ?? fail LiveFault { message: "cannot create session directory" }
+    create_live_session("/tmp")?
+}
+
+priv fn create_live_session(parent: str) -> LiveSession
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { LiveFault } {
+    let dir = std.os.temp_dir(parent, "lifeblood") ?? fail LiveFault { message: "cannot create session directory" }
     try {
         let cuts = blood.store_v2.Cuts {}
         std.sys.Fs.make_dir_all("$dir/cache")?

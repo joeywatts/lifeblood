@@ -146,3 +146,25 @@ test "incompatible graph leaves both objects and prepared entry intact" {
         assert s.objects.read("a", "width") == .Some(.Number(4))
     }
 }
+
+test "a restricted guest cannot use ambient host services or persist an authorization" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        defer s.close()
+        assert s.submit("initial", "42u64").outcome is .Number(42)
+        for call in ["std.sys.Env.var(\"HOME\").is_some()", "std.sys.Fs.exists(\".\")",
+                     "std.sys.Process.self_path()", "std.sys.Clock.now()"] {
+            assert s.submit("ambient", call).outcome is .Error { .. }
+            assert s.rerun().outcome is .Number(42)
+        }
+        let request = "provide { LiveNative } { LiveHost.call(\"canvas.draw\", LiveArgs { a: 1, b: 2, c: 3, d: 4 }) }"
+        provide { LiveHost.Preview } {
+            assert s.submit_with_host("preview", request).outcome is .Number(3)
+        }
+        assert s.rerun().outcome is .Error { kind: .Evaluation, message: "native service denied", .. }
+        let next = LiveSession.create()?
+        defer next.close()
+        assert next.restore("copy", s.snapshot()?).outcome is .Restored
+        assert next.rerun().outcome is .Error { kind: .Evaluation, message: "native service denied", .. }
+    }
+}

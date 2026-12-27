@@ -167,3 +167,11 @@ On Blood 0.0.23 (#304e45c1) with Clang 19, the three existing runtime tests pass
 [Object contract and restart procedure](objects.md). Ran `blood test .`, `blood check .` and `blood lint .` on an isolated copy of pkg/lifeblood. Three package tests passed. A separate harness exercised the host painting round trip and public constructor from a second namespace. The full host save and restore commands exercise the same graph alongside the prepared M13 entry.
 
 The package uses a flat object table with linear lookup and a canonical JSON record. Reference targets are dynamically typed. Unsupported migrations and dangling reachable edges fail. The next case is restoring two callable environments that share one mutable object.
+
+## M20 · Restricted image host
+
+The [guard and verification commands](guard.md) cover static viewing, one authorized image, signal cancellation and revocation, resource limits, and cleanup. Run it on Linux with a trusted worker built from this revision. The CLI honors an absolute TMPDIR so an interrupted worker's store stays inside the host's disposable directory.
+
+On Linux x86-64 with Blood 0.0.23, an isolated copy of apps/lifeblood-guard passed four tests with `blood test --dev .`, `blood check .` and `blood lint .`. The tests exercise terminal escaping, import overflow, the worker command and limits, and cancellation, revocation and timeout with a live child. A dev build against the earlier M13 worker returned 42 from handles.image in 454, 310 and 314 ms wall time. It rejected a truncated image and an ambient clock request. SIGINT and SIGTERM each reaped a running worker with zero result bytes. M13 ignored TMPDIR, so its two interrupted stores needed manual cleanup.
+
+The runtime test covers denied ambient services and withdrawal of an explicit provider across rerun and restore. The remaining security question is independent OS confinement if the trusted compiler or VM fails. Keep unfamiliar documents in static mode pending that evidence.

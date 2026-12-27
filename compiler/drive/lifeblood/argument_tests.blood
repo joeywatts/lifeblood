@@ -11,6 +11,7 @@ test "dynamic scalar parameters use the checked VM layout" {
         let (v, _, _) = blood.eval.live_value(mut p, false, false, [], [], false, true, .None, args)?
         assert v.scalar == .Some(.Text("rain\nfall"))
         args[0] = .Flag(false)
-        assert (try blood.eval.live_value(mut p, false, false, [], [], false, true, .None, args)).is_err()
+        let rejected = try { let _ = blood.eval.live_value(mut p, false, false, [], [], false, true, .None, args)?; false } catch { blood.eval.Gap { .. } => true, blood.eval.Trap { .. } => false }
+        assert rejected
     }
 }

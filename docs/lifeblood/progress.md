@@ -241,3 +241,7 @@ Go for fixed trusted publications. Defer local Blood editing until a browser ses
 ## M25
 
 [Prepared calls](prepared.md) reused the adapter for changing arguments and live fields. Two runs of 1,000 calls averaged 8.727 and 13.720 µs per warm call with zero compiler checks. Cold calls took 8.957 and 10.751 ms. Tests cover invalidation and provider rebinding.
+
+## M26
+
+[Evolution](evolution.md) kept the counter at 3 through a +1 to +10 edit. The next call produced 13. Rejecting an incompatible revision left the working body callable at 23. Migrating to a step of 5 and restoring produced 28.

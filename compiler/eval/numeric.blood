@@ -1,0 +1,21 @@
+namespace blood.eval
+
+/// Run a checked numeric entry using the resident module's lazy bytecode.
+/// Every invocation starts with a separate heap and step budget.
+pub fn live_numeric(mut p: LiveProgram, entry: u32, args: [u64]) -> u64 fails { Gap } {
+    if entry.to_u64() >= p.module.functions.len() { fail Gap { what: "unknown function" } }
+    let f = p.module.functions[entry.to_u64()].function
+    if args.len() != f.params.len() { fail Gap { what: "wrong argument count" } }
+    let h = heap_new()
+    let budget = Budget { max_steps: 100000 }
+    heap_copies_bound(mut h, budget)
+    let clk = eval_clock(p.module, budget, .None, Reach {})
+    let cap = TraceCapture {}
+    let deadline = NoDeadline {}
+    let values: Vec<Val> = [.Bits(n) for n in args]
+    let result = eval_run_deadline(p.module, p.callees, entry, values, mut h, meta_hosts_empty(), mut cap, mut p.bc, mut clk, mut deadline) catch {
+        Trap { kind, .. } => fail Gap { what: compiler.trap_name(kind) }
+        _ => ?
+    }
+    eval_bits(result.value)?
+}

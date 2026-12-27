@@ -1,0 +1,31 @@
+namespace blood.portable
+
+test "numeric session keeps checked prefix and preserves last good program" {
+    let s = Session.new()
+    let base = "pub fn double(x: u64) -> u64 { x * 2 }\n"
+    let old = "${base}pub fn biome(x: u64, y: u64, z: u64) -> u64 { if x < z { double(y) } else { z } }"
+    s.edit(old)?
+    let .Some(i) = s.lookup("biome") else { assert false; return }
+    assert s.arity(i) == .Some(3)
+    assert s.names().len() == 2
+    for n in 0..100 {
+        assert s.call(i, [n, n, 50])? == if n < 50 { n * 2 } else { 50 }
+    }
+    assert s.calls == 100 && s.checks == 2
+    s.edit(old)?
+    assert s.reused == 2 && s.checks == 2
+    for bad in ["{", "true", "missing(x)", "double(true)"] {
+        assert (try s.edit("${base}pub fn f(x: u64) -> u64 { $bad }")).is_err()
+        assert s.call(i, [10, 30, 12])? == 60
+    }
+    assert (try s.call(i, [1])).is_err()
+    let before = s.checks
+    let reused = s.reused
+    s.edit("${base}pub fn biome(x: u64, y: u64, z: u64) -> u64 { double(x + y) / z }")?
+    assert s.checks == before + 1 && s.reused == reused + 1
+    assert (try s.call(i, [2, 4, 0])).is_err()
+    assert s.call(i, [2, 4, 3])? == 4
+    s.edit("pub fn double(x: u64) -> u64 { x * 3 }\npub fn biome(x: u64, y: u64, z: u64) -> u64 { double(x + y) / z }")?
+    assert s.checks == before + 3
+    assert s.call(i, [2, 4, 3])? == 6
+}

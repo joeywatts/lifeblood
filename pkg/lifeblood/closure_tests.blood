@@ -1,0 +1,28 @@
+namespace lifeblood
+
+test "two durable closures share an owned numeric field without a separate state root" {
+    let g = Graph.new()
+    g.insert(Object { id: "state", schema: "brush", fields: [Field { name: "index", value: .Number(2) }] })?
+    for id in ["fine", "broad"] {
+        g.insert_closure(id, Closure { target: id.clone(), object: "state", field: "index" })?
+        g.bind(id, id)?
+    }
+    let copy = Graph.decode(g.encode()?)?
+    assert copy.closures()?.len() == 2
+    let a = copy.closure("fine")?
+    let b = copy.closure("broad")?
+    copy.set(a.object, a.field, .Number(3))?
+    assert copy.read(b.object, b.field) == .Some(.Number(3))
+    assert g.read(b.object, b.field) == .Some(.Number(2))
+    copy.set("fine", "field", .Text("missing"))?
+    assert (try copy.closures()).is_err()
+}
+
+test "missing or nonnumeric capture fields cannot create a closure" {
+    let g = Graph.new()
+    g.insert(Object { id: "state", schema: "brush", fields: [Field { name: "label", value: .Text("ink") }] })?
+    for field in ["label", "missing"] {
+        assert (try g.insert_closure("draw", Closure { target: "paint", object: "state", field: field.clone() })).is_err()
+    }
+    assert g.get("draw") is .None
+}

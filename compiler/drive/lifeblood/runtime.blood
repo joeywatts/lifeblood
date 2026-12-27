@@ -1,0 +1,127 @@
+/// Embedding boundary for trusted local hosts. No terminal protocol or
+/// filesystem paths cross the submission and image APIs.
+namespace blood.drive
+
+@derive(Copy)
+pub enum LiveIssue { Input, Check, Evaluation, Trap, Image, Closed }
+
+@derive(Copy)
+pub struct LiveSpan { pub start: u64, pub end: u64 }
+
+pub struct LiveFault { pub message: str }
+
+pub enum LiveOutcome {
+    Defined(str)
+    Exposed(str)
+    Number(u64)
+    Flag(bool)
+    Code { source: str, tree: str }
+    Value { ty: str, text: str }
+    Restored
+    Error { kind: LiveIssue, message: str, span: Option<LiveSpan> }
+}
+
+pub struct LiveReport {
+    pub source_id: str
+    pub outcome: LiveOutcome
+    pub metrics: LiveMetrics
+}
+
+priv enum SessionAction { Submit, Rerun, Restore }
+
+/// Each session has its own disposable store and resident compiler.
+pub fn LiveSession.create() -> LiveSession
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { LiveFault } {
+    let dir = std.os.temp_dir("/tmp", "lifeblood") ?? fail LiveFault { message: "cannot create session directory" }
+    try {
+        let cuts = blood.store_v2.Cuts {}
+        std.sys.Fs.make_dir_all("$dir/cache")?
+        blood.store_v2.initialize("$dir/store", blood.query.IMAGE_WRITER, blood.query.IMAGE_BRANCH, mut cuts)?
+    } catch {
+        _ => {
+            let _ = (try std.os.remove_all(dir)).ok()
+            fail LiveFault { message: "cannot initialize session store" }
+        }
+    }
+    LiveSession { dir, state: blood.query.ResidentState.new() }
+}
+
+pub fn LiveSession.close(mut s: LiveSession) needs { std.os.Libc } {
+    if s.dir == "" { return }
+    s.state.close()
+    s.last = []
+    s.image = LiveImage {}
+    s.proofs = []
+    s.arena = LiveArena {}
+    let _ = (try std.os.remove_all(s.dir)).ok()
+    s.dir = ""
+}
+
+pub fn LiveSession.snapshot(s: LiveSession) -> str fails { LiveFault } {
+    if s.dir == "" { fail LiveFault { message: "closed session" } }
+    let data = live_encode(s.image)
+    if data.len > LIVE_LIMIT { fail LiveFault { message: "image too large" } }
+    move data
+}
+
+priv fn session_apply(mut s: LiveSession, action: SessionAction, input: str, mut stats: LiveMetrics) -> LiveOutcome
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.eval.Trap } {
+    if s.dir == "" {
+        stats.issue = .Closed
+        fail live_error("closed session")
+    }
+    match action {
+        .Restore => {
+            stats.issue = .Image
+            let image = live_decode(input)?
+            let checked = live_prepare(mut s, image, mut stats)?
+            s.last = [move checked]
+            s.image = move image
+            .Restored
+        }
+        .Rerun => repeat_entry(mut s, mut stats)?
+        .Submit => {
+            if input.len > 32768 { fail live_error("submission too large") }
+            let line = input.trim()
+            if line == "" || line.starts_with(":") { fail live_error("expected Blood source") }
+            if (line.contains("\n") || line.contains("\r")) && !line.starts_with("fn ") {
+                fail live_error("only function declarations can span multiple lines")
+            }
+            submit_source(mut s, line, mut stats)?
+        }
+    }
+}
+
+priv fn session_report(mut s: LiveSession, action: SessionAction, source_id: str, input: str) -> LiveReport
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
+    let metrics = LiveMetrics {}
+    if action is .Submit && input.len <= 32768 { s.submitted = input.clone() }
+    let outcome = try { session_apply(mut s, action, input, mut metrics)? } catch {
+        blood.eval.Gap { what } => LiveOutcome.Error { kind: metrics.issue, message: what.clone(), span: metrics.location }
+        blood.eval.Trap { steps, detail, .. } => {
+            metrics.steps += steps
+            LiveOutcome.Error { kind: .Trap, message: detail.clone(), span: .None }
+        }
+    }
+    s.submitted = ""
+    if !(action is .Rerun) && !(outcome is .Error { .. } | .Defined(_) | .Exposed(_)) {
+        s.entry_id = source_id.clone()
+    }
+    LiveReport { source_id: source_id.clone(), outcome, metrics }
+}
+
+pub fn LiveSession.submit(mut s: LiveSession, source_id: str, input: str) -> LiveReport
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
+    session_report(mut s, .Submit, source_id, input)
+}
+
+pub fn LiveSession.rerun(mut s: LiveSession) -> LiveReport
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
+    let id = s.entry_id.clone()
+    session_report(mut s, .Rerun, id, "")
+}
+
+pub fn LiveSession.restore(mut s: LiveSession, source_id: str, data: str) -> LiveReport
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
+    session_report(mut s, .Restore, source_id, data)
+}

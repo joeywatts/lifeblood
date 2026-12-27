@@ -19,7 +19,12 @@ priv fn live_encode(image: LiveImage, header: str = LIVE_HEADER) -> str {
             out = "$out ${form.body}\n"
         }
     }
-    for f in image.functions { out = "$out${f.after}\n" }
+    for f in image.functions {
+        if f.after.contains("\n") || f.after.contains("\r") {
+            let escaped = std.text.replace(std.text.replace(std.text.replace(f.after, "%", "%25"), "\r", "%0D"), "\n", "%0A")
+            out = "${out}multiline $escaped\n"
+        } else { out = "$out${f.after}\n" }
+    }
     for v in image.values {
         let tag = if v.after.starts_with("held ") { "held" } else if v.after.starts_with("fn") { "ref" } else if v.after.starts_with("LbTree") { "term" } else if v.after.starts_with("quote ") { "code" } else if v.after == "true" || v.after == "false" { "bool" } else { "val" }
         let value = if tag == "held" { v.after[5..v.after.len].clone() } else { v.after.clone() }
@@ -40,7 +45,7 @@ priv fn live_decode(source: str) -> LiveImage fails { blood.eval.Gap } {
     if lines.len() < 2 || lines.len() > 18000 || (lines[0] != LIVE_HEADER && lines[0] != LIVE_V3 && lines[0] != LIVE_V2 && lines[0] != LIVE_NUMERIC) { fail live_error("incompatible image") }
     for i in 1..(lines.len()-1) {
         let row = lines[i]
-        if row.len > 32780 { fail live_error("record too long") }
+        if row.len > 32780 && !row.starts_with("multiline ") { fail live_error("record too long") }
         let current = lines[0] == LIVE_HEADER
         if current && row.starts_with("type ") {
             let ty = row[5..row.len].clone()
@@ -88,6 +93,10 @@ priv fn live_decode(source: str) -> LiveImage fails { blood.eval.Gap } {
             image.result = .Some(n)
             image.body = pair.after.clone()
             live_expression(live_lower(image.body, image.ops)?)?
+        } else if current && row.starts_with("multiline ") {
+            let src = std.text.replace(std.text.replace(std.text.replace(row[10..row.len].clone(), "%0A", "\n"), "%0D", "\r"), "%25", "%")
+            if src.len > 32768 || !src.starts_with("fn ") { fail live_error("invalid multiline definition") }
+            let _ = live_function(mut image, src)?
         } else if row.starts_with("fn ") || (current && (row.starts_with("handle ") || row.starts_with("service ") || row.starts_with("layer ") || row.starts_with("struct ") || row.starts_with("enum "))) {
             let _ = live_function(mut image, row)?
         } else if lines[0] != LIVE_NUMERIC && row.starts_with("expose ") {
@@ -117,14 +126,13 @@ priv fn live_decode(source: str) -> LiveImage fails { blood.eval.Gap } {
     move image
 }
 
-priv fn live_save(image: LiveImage, path: str) needs { std.sys.Fs } fails { blood.eval.Gap } {
-    let data = live_encode(image)
+priv fn write_image_text(data: str, path: str) needs { std.sys.Fs } fails { blood.eval.Gap } {
     if data.len > LIVE_LIMIT { fail live_error("image too large") }
     std.sys.Fs.write_atomic(path, data) ?? fail live_error("cannot save image")
 }
 
-priv fn live_read(path: str) -> LiveImage needs { std.sys.Fs } fails { blood.eval.Gap } {
+priv fn read_image_text(path: str) -> str needs { std.sys.Fs } fails { blood.eval.Gap } {
     let bytes = std.sys.Fs.read_regular_bounded(path, LIVE_LIMIT) ?? fail live_error("cannot read image")
     let text = std.bytes.Bytes.into_str(move bytes) ?? fail live_error("invalid UTF-8 image")
-    live_decode(text)?
+    move text
 }

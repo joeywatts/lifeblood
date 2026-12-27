@@ -11,15 +11,15 @@ test "Lifeblood rejects ambiguous, truncated or incompatible images" {
 test "Lifeblood simulated disk full leaves the previous image readable" {
     provide { std.sim.SimDisk } {
         let old = LiveImage { body: "42" }
-        provide { std.sys.SimFs } { live_save(old, "/work")? }
+        provide { std.sys.SimFs } { write_image_text(live_encode(old), "/work")? }
         std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: live_encode(old).len })
         provide { std.sys.SimFs } {
-            let result = try live_save(LiveImage { body: "10000" }, "/work")
+            let result = try write_image_text(live_encode(LiveImage { body: "10000" }), "/work")
             assert result.ok() is .None
         }
         std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 0 })
         provide { std.sys.SimFs } {
-            let restored = live_read("/work")?
+            let restored = live_decode(read_image_text("/work")?)?
             assert restored.body == "42"
         }
     }

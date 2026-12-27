@@ -25,7 +25,7 @@ priv fn live_link(prog: blood.query.ClosedBundle) -> compiler.BirModule fails { 
     }
 }
 
-priv fn live_compile(mut state: blood.query.ResidentState, dir: str, text: str, mut metrics: LiveMetrics, mut arena: LiveArena, mut proofs: TypeProofs) -> compiler.BirModule needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.store_v2.DiskFault, std.sys.IoError, blood.query.QueryFault } {
+priv fn live_compile(mut state: blood.query.ResidentState, dir: str, text: str, mut metrics: LiveMetrics, mut arena: LiveArena, mut proofs: TypeProofs, submitted: str) -> compiler.BirModule needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.store_v2.DiskFault, std.sys.IoError, blood.query.QueryFault } {
     let path = "$dir/store"
     let owner = match state.take_session(path) {
         .Some(o) => move o
@@ -79,6 +79,10 @@ priv fn live_compile(mut state: blood.query.ResidentState, dir: str, text: str, 
         let reason = "type or closure error"
         for issue in blood.query.reported_issues(cs.result.issues.view_of()) {
             if (try blood_core.unpacked<blood.drive_core.Fault>(issue.fault.view_of())).ok() is .Some(f) {
+                if f.why is .Rejected { diags } && diags.len() > 0 && cs.binding(issue.member) is .Some(name) &&
+                    sites.context(name) is .Some(ctx) && blood.diag.resolve_store_site(ctx, diags[0].site) is .Some(at) {
+                    metrics.location = block_span(submitted, at)
+                }
                 reason = blood.drive_core.render_why_human(f.why)
                 break
             }
@@ -105,4 +109,15 @@ priv fn live_compile(mut state: blood.query.ResidentState, dir: str, text: str, 
     let bundle = cs.closed(prod)?
     blood.query.QuerySession.into_resident(move cs, mut state)
     live_link(bundle)?
+}
+
+/// Return offsets only when the diagnostic lies inside an unambiguous,
+/// unchanged copy of the block in the compiled member.
+priv fn block_span(input: str, at: blood.diag.ResolvedSpan) -> Option<LiveSpan> {
+    let body = input.trim()
+    if body == "" { return .None }
+    let split = std.text.split_once(at.source, body) ?? return .None
+    if split.after.contains(body) || at.span.start < split.before.len || at.span.end > split.before.len + body.len { return .None }
+    let offset = input.len - std.text.trim_start(input).len
+    .Some(LiveSpan { start: offset + at.span.start - split.before.len, end: offset + at.span.end - split.before.len })
 }

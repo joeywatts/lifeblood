@@ -17,7 +17,42 @@ test "independent embedded sessions preserve the checked entry and materialized 
         let bad = a.submit("a/bad", "fn adjust(x: u64) -> u64 { true }")
         assert bad.source_id == "a/bad" && bad.outcome is .Error { kind: .Check, .. }
         assert a.rerun().outcome is .Number(43)
-        assert a.submit("a/trap", "let saved = 1u64 / 0u64").outcome is .Error { kind: .Trap, .. }
+        assert a.submit("a/divide", "fn divide(n: u64) -> u64 { 1 / n }").outcome is .Defined(_)
+        assert a.submit("a/trap", "let saved = divide(0)").outcome is .Error { kind: .Trap, .. }
         assert a.submit("a/read", "saved").outcome is .Number(42)
+    }
+}
+
+test "BFM blocks preserve multiline literals, comments and source identity across an image boundary" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let a = LiveSession.create()?
+        defer a.close()
+        let source = "fn label() -> str {\n    // %0A stays literal\n    \"two  words %25\"\n}"
+        assert a.submit("painting/label", source).outcome is .Defined(_)
+        assert a.submit("painting/preview", "label() == \"two  words %25\"").outcome is .Flag(true)
+        let image = a.snapshot()?
+        assert live_decode(image)?.functions[0].after == source
+        let b = LiveSession.create()?
+        defer b.close()
+        assert b.restore("painting", image).outcome is .Restored
+        assert b.snapshot()? == image
+        assert b.rerun().outcome is .Flag(true)
+        assert b.restore("broken", "$LIVE_HEADER\n").outcome is .Error { kind: .Image, .. }
+        assert b.submit("text", ":open /tmp/ignored").outcome is .Error { kind: .Input, .. }
+        assert b.submit("two", "1\n2").outcome is .Error { kind: .Input, .. }
+        assert b.rerun().source_id == "painting"
+        assert b.snapshot()? == image
+    }
+}
+
+test "closing a session twice removes its store and rejects new work" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        let dir = s.dir.clone()
+        s.close()
+        s.close()
+        assert !std.sys.Fs.exists(dir)?
+        assert s.submit("closed", "1").outcome is .Error { kind: .Closed, .. }
+        assert (try s.snapshot()).ok() is .None
     }
 }

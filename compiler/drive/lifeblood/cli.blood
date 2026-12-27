@@ -1,0 +1,102 @@
+/// Terminal adapters. Only the host interprets colon commands and paths.
+namespace blood.drive
+
+priv fn terminal_value(outcome: LiveOutcome, raw: bool) -> str {
+    let prefix = if raw { "" } else { "=> " }
+    match outcome {
+        .Number(n) => "$prefix$n"
+        .Flag(b) => "$prefix$b"
+        .Code { tree, .. } => if raw { tree.clone() } else { "code $tree" }
+        .Value { text, .. } => "$prefix$text"
+        .Defined(name) => "defined $name"
+        .Exposed(name) => "exposed $name"
+        .Restored => "opened"
+        .Error { kind: .Trap, .. } => "trap"
+        .Error { message, .. } => "error $message"
+    }
+}
+
+priv fn save_session(s: LiveSession, path: str) needs { std.sys.Fs } fails { blood.eval.Gap } {
+    let data = s.snapshot() ?? fail live_error("cannot export image")
+    write_image_text(data, path)?
+}
+
+priv fn terminal_command(mut s: LiveSession, input: str, mut stats: LiveMetrics) -> str
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.eval.Trap } {
+    if input.starts_with(":save ") {
+        save_session(s, input[6..input.len].trim())?
+        return "saved"
+    }
+    if input.starts_with(":open ") {
+        let path = input[6..input.len].trim()
+        let report = s.restore(path, read_image_text(path)?)
+        stats = report.metrics
+        return terminal_value(report.outcome, false)
+    }
+    if input.starts_with(":rewrite ") || input.starts_with(":query ") { return arena_command(mut s, input, mut stats)? }
+    if input.starts_with(":tree ") {
+        let arena = arena_open(mut s, input[6..input.len].trim(), mut stats)?
+        return arena_display(arena)
+    }
+    if input.starts_with(":expand ") {
+        let draft = s.image.clone()
+        return live_expand(mut s, mut draft, input[8..input.len].trim(), mut stats, true)?
+    }
+    let report = if input == ":run" { s.rerun() } else { s.submit("stdin", input) }
+    stats = report.metrics
+    terminal_value(report.outcome, false)
+}
+
+priv fn live_headless(mut s: LiveSession, path: str, output: str) -> str
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
+    let loaded = s.restore(path, read_image_text(path)?)
+    if loaded.outcome is .Error { message, .. } { fail live_error(message) }
+    if s.image.body == "" { fail live_error("no saved calculation") }
+    let report = s.rerun()
+    if report.outcome is .Error { kind, message, .. } {
+        fail live_error(if kind is .Trap { "trap" } else { message.clone() })
+    }
+    if output != "" { save_session(s, output)? }
+    terminal_value(report.outcome, true)
+}
+
+/// Run a trusted local session using the upstream compiler and VM.
+pub fn lifeblood() -> u8 {
+    provide { std.sys.SystemEnv, std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } {
+        try {
+            let s = LiveSession.create()?
+            defer s.close()
+            let verbose = false
+            let args = std.os.args()
+            if args.len() != 0 {
+                if (args.len() != 2 && args.len() != 3) || args[0] != "run" {
+                    std.sys.Stdio.eprintln("usage: lifeblood [run IMAGE [OUTPUT]]")
+                    return 2
+                }
+                let answer = try { live_headless(mut s, args[1], if args.len() == 3 { args[2].clone() } else { "" })? } catch {
+                    blood.eval.Gap { what } => { std.sys.Stdio.eprintln(if what == "trap" { "trap" } else { "error $what" }); return 1 }
+                }
+                std.os.print("$answer\n")?
+                return 0
+            }
+            let reader = std.io.StdinLineReader.new(std.io.Options.bounded(8192))
+            std.os.print("ready\n")?
+            while true {
+                let .Some(raw) = reader.next_line()? else { break }
+                let line = raw.trim()
+                if line == ":quit" { break }
+                if line == ":stats" { verbose = !verbose; std.os.print("stats ${verbose}\n")?; continue }
+                let m = LiveMetrics {}
+                let reply = try { terminal_command(mut s, line, mut m)? } catch {
+                    blood.eval.Gap { what } => "error $what"
+                    blood.eval.Trap { .. } => "trap"
+                }
+                if verbose {
+                    std.os.print("edits=${m.edits} checks=${m.checks} sessions=${m.hits} query_ns=${m.query_ns} resumes=${m.resumes} words=${m.words} steps=${m.steps} ")?
+                }
+                std.os.print("$reply\n")?
+            }
+            0u8
+        } catch { _ => { std.sys.Stdio.eprintln("Lifeblood failed to initialize or communicate with the session"); 1u8 } }
+    }
+}

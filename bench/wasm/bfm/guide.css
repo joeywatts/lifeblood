@@ -1,0 +1,134 @@
+:root {
+  color-scheme: dark;
+  --bg: #0e1420;
+  --muted: #aab6ca;
+  --edge: #2c374a;
+  --mint: #71e2cb;
+  --apricot: #ffb58c;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font: 16px Arial, sans-serif;
+  background: var(--bg);
+  color: #f5f6fa;
+}
+* { box-sizing: border-box }
+body, h1, h2, p, pre { margin: 0 }
+header { position: sticky; z-index: 3; top: 0; background: #101622; border-bottom: 1px solid var(--edge) }
+nav, .wrap { margin: auto; width: min(1120px, 89%) }
+nav, .bar, button, .kicker, #contents, .legend, label, #error { display: flex; align-items: center; gap: 10px }
+[hidden] { display: none !important }
+nav { min-height: 68px }
+nav strong { font-size: 21px; letter-spacing: -.6px }
+.label { font-size: 15px; color: var(--muted); border-left: 1px solid #465166; margin-left: 6px; padding-left: 16px }
+#notice { color: var(--mint); font-size: 13px; margin-left: auto }
+button {
+  border: 1px solid #3a4659;
+  background: #1a2231;
+  border-radius: 7px;
+  padding: 9px 14px;
+  font: 600 14px Arial, sans-serif;
+  color: #e0e6f1;
+  cursor: pointer;
+}
+button:hover { background: #2a364b }
+button svg { stroke: currentColor; stroke-width: 1.8; fill: none; width: 17px; height: 17px }
+.primary { border-color: transparent; background: var(--mint); color: #0e2e31 }
+.primary:hover { background: #a4f6df }
+#error { justify-content: center; padding: 8px 5%; background: #4b2828; font: 13px/1.5 var(--mono); overflow-wrap: anywhere }
+#error span { max-height: 90px; overflow: auto }
+#error button { flex-shrink: 0 }
+.banner { position: relative; isolation: isolate; overflow: hidden; background: #111b2b; border-bottom: 1px solid var(--edge) }
+#cover, .banner::after { position: absolute; top: 0; right: 0; height: 100%; z-index: -1 }
+#cover { image-rendering: pixelated; min-width: 100% }
+.banner::after {
+  content: "";
+  width: 100%;
+  background: linear-gradient(90deg,#0e1523 5%,#0f1728f5 22%,#111a2ee0 33%,#111a2e00 61%);
+}
+.banner .wrap { padding: 49px 0 43px }
+.kicker { text-transform: uppercase; font: bold 12px var(--mono); color: var(--apricot); letter-spacing: 2px }
+.kicker::before { content:""; width: 32px; height: 2px; background: currentColor }
+h1, h2 { font-family: Georgia, "Times New Roman", serif; font-weight: 400; letter-spacing: -.036em }
+h1 { font-size: clamp(44px,5.2vw,78px); margin: 14px 0; line-height: 1.06; color: #fff8ec }
+p { color: #bdc8da; line-height: 1.65; font-size: 17px; max-width: 885px; overflow-wrap: anywhere }
+.banner p { color: #d6dcea; max-width: min(480px,46%); text-wrap: pretty }
+#contents { flex-wrap: wrap; gap: 16px; margin-top: 26px }
+a { text-decoration: none; color: #eef2fd; font-size: 14px }
+a:hover { color: var(--mint) }
+a span { margin-right: 6px; color: var(--mint); font: 13px var(--mono) }
+main { padding-bottom: 76px; counter-reset: chapter }
+h2 { font-size: 39px; margin: 43px 0 10px; counter-increment: chapter; scroll-margin-top: 90px }
+h2::before { content: counter(chapter,decimal-leading-zero); color: var(--mint); font: 16px var(--mono); vertical-align: middle; padding-right: 16px; margin-right: 16px; border-right: 1px solid #486065 }
+code { font: .9em var(--mono); color: var(--mint) }
+.cell { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--edge); border-radius: 12px; overflow: hidden; background: #141d2c; margin: 24px 0 9px }
+.cell > div { min-width: 0; display: flex; flex-direction: column }
+.cell > div:only-child { grid-column: 1 / -1 }
+.bar { background: #192334; padding: 0 20px; height: 47px; border-bottom: 1px solid var(--edge); font-size: 14px; font-weight: 600 }
+.bar > :last-child { margin-left: auto }
+.bar button, .add { background: transparent; border: none; font-size: 13px; color: var(--muted); padding: 8px 0 }
+.bar button:hover, .add:hover { background: transparent; color: var(--mint) }
+.bar .primary { padding-inline: 12px; background: var(--mint); color: var(--bg) }
+.bar .primary:hover { background: #bbffeb; color: var(--bg) }
+.editorTitle::before { content: ""; width: 9px; height: 11px; background: #ff826d; border-radius: 90% 0 70% 65%; transform: rotate(-45deg) }
+.state { color: var(--mint); font-weight: 400; font-size: 13px }
+.state::before { content: "●"; font-size: 11px; margin-right: 7px }
+.edit { flex: 1; position: relative; background: #111926; overflow: hidden; min-height: 150px }
+.edit :is(pre,textarea) {
+  position: absolute; inset: 0; margin: 0; padding: 26px 20px 25px 56px;
+  font: 15px/1.8 var(--mono); white-space: pre; overflow: auto; tab-size: 4;
+}
+textarea { background: #111926; width: 100%; border: 0; color: inherit; resize: none }
+.edit textarea { color: transparent; caret-color: white; background: transparent }
+textarea:focus { outline: 1px solid var(--mint); outline-offset: -1px }
+.edit pre { overflow: hidden; color: #dce3ee }
+.edit .numbers { width: 50px; text-align: right; padding-inline: 0 16px; color: #70819b; background: #111926 }
+.keyword { color: #dda3ff }
+.type { color: #83caff }
+.number { color: var(--apricot) }
+.name { color: var(--mint) }
+.result { border-left: 1px solid var(--edge) }
+.result canvas { width: 100%; margin: auto; display: block }
+canvas[data-view=relief], canvas[data-view=biomes] { width: 62%; margin: 16px auto 6px; image-rendering: pixelated }
+.legend { margin: auto; justify-content: center; gap: 6px; flex-wrap: wrap; padding: 8px 0 15px; font-size: 13px; color: #ced7e6 }
+.legend i { width: 9px; height: 9px; border-radius: 2px; margin-left: 9px }
+label { border-top: 1px solid var(--edge); padding: 15px 22px; font-size: 14px; gap: 18px }
+input { flex: 1; min-width: 50px; accent-color: var(--mint); cursor: pointer }
+output { border: 1px solid #39465b; border-radius: 5px; background: #111926; font: 14px var(--mono); text-align: center; padding: 5px 10px; min-width: 52px }
+.add { margin-bottom: 22px }
+dialog { padding: 0; background: var(--bg); color: inherit; border: 1px solid var(--edge); border-radius: 12px; width: min(880px,95vw) }
+dialog::backdrop { background: #020709bf }
+dialog textarea { height: 66vh; font: 15px/1.6 var(--mono); padding: 18px }
+@media (min-width: 971px) and (max-width: 1180px) {
+  #cover { right: -10% }
+  .banner::after { background: linear-gradient(90deg,#0e1523 3%,#101729eb 37%,transparent 68%) }
+}
+@media (max-width: 970px) {
+  .cell { grid-template-columns: 100% }
+  .result { border: 0; border-top: 1px solid var(--edge) }
+  #cover { right: -16% }
+  .banner::after { background: linear-gradient(90deg,#0e1523 3%,#101729de 43%,transparent 80%) }
+  .banner p { max-width: 58% }
+  .label { display: none }
+}
+@media (max-width: 700px) {
+  nav { flex-wrap: wrap; gap: 6px; padding: 10px 0 }
+  nav strong { font-size: 16px }
+  nav button { font-size: 12px; padding: 7px 8px }
+  nav svg { width: 24px }
+  nav button svg { display: none }
+  #notice { order: 2; width: 100%; text-align: right }
+  #notice:empty { display: none }
+  #markdown { margin-left: auto }
+  #cover { width: 840px; height: auto; top: auto; bottom: 0; right: calc(50% - 250px) }
+  .banner::after { background: linear-gradient(0deg,transparent 95px,#111b2b 185px) }
+  .banner .wrap { padding: 34px 0 172px }
+  .banner p { max-width: 100% }
+  p { font-size: 16px }
+  h2 { font-size: 29px; margin-top: 34px }
+  #contents { gap: 12px }
+  a, a span { font-size: 12px }
+  .edit :is(pre,textarea) { font-size: 13px; padding-left: 35px }
+  .edit .numbers { width: 32px; padding-right: 8px }
+  .bar { padding: 0 14px }
+}
+pre { overflow: auto }
+main p + p { margin-top: 14px }

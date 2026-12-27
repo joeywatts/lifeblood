@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Procedural worlds · Blood</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="guide.css">
+<script type="module" src="cover.js"></script>
+<script type="module" src="notebook.js"></script>
+<header>
+  <nav>
+    <svg width="31" height="32" viewBox="0 0 30 30" fill="#ff997e" aria-hidden="true">
+      <path d="M15 0 28 7 15 14 2 7Z M2 11 15 18 28 11V16L15 23 2 16Z M2 19 15 26 28 19V23L15 30 2 23Z"/>
+    </svg>
+    <strong>Blood</strong><span class="label">Notebooks</span>
+    <span id="notice" role="status"></span>
+    <button id="markdown"><svg viewBox="0 0 24 24"><path d="M7 6 1 12 7 18 M17 6 23 12 17 18 M14 3 10 21"/></svg>Markdown</button>
+    <button hidden id="open">Open fork</button>
+    <button id="save" class="primary"><svg viewBox="0 0 24 24"><path d="M6 7V17 M18 7Q18 13 6 14"/><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/></svg>Save fork</button>
+  </nav>
+  <div hidden id="error" role="alert"><span></span><button id="restore">Restore last valid</button></div>
+</header>
+<section class="banner">
+  <canvas width="720" height="158" id="cover" aria-hidden="true"></canvas>
+  <div class="wrap">
+    <div class="kicker">Interactive field guide</div>
+    <div id="intro"></div>
+    <div id="contents"></div>
+  </div>
+</section>
+<main class="wrap"></main>
+<dialog>
+  <div class="bar">
+    <strong>worlds.blood.md</strong>
+    <button id="download">Download</button>
+  </div>
+  <textarea spellcheck="false" aria-label="Markdown source"></textarea>
+  <div class="bar">
+    <button id="cancel">Cancel</button>
+    <button class="primary" id="apply">Apply Markdown</button>
+  </div>
+</dialog>
+</html>

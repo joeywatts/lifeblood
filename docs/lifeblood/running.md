@@ -1,4 +1,6 @@
-# Running Lifeblood M21
+# Running Lifeblood
+
+Start with [Procedural worlds](terrain.md) for the browser or [lexical closures](lexical.md) for the native prompt. The M21 setup below covers the base native environment.
 
 See [embedding and the two-document host](embedding.md), [first-class handles](handles.md), [effectful calls](effects.md), [runtime signatures](signatures.md), [typed lookup](references.md), [first-class definitions](definitions.md), [resumable compiler calls](resume.md), [guest reflection and headless execution](replay.md), [typed arenas](arena.md), [general templates](templates.md), [typed quotes and patterns](typed.md) and [expressions and macros](expressions.md) for the new session commands and examples.
 

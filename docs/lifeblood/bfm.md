@@ -1,5 +1,7 @@
 # Blood Flavored Markdown
 
+The [Procedural worlds notebook](terrain.md) implements editable BFM in a browser with a local compiler worker and a JavaScript renderer. The native editor below is a separate design proposal.
+
 **Application proposal.** BFM is a native Markdown editor and viewer written in Blood. Each live document has its own Lifeblood image. The first release targets trusted local documents. The syntax and APIs below are design sketches. The [native host](embedding.md) runs trusted Blood submissions and records drawing calls. The [brush example](closures.md) persists a shared color position. The document syntax and widgets below remain future work.
 
 ## Earlier paint sketch

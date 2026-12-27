@@ -261,3 +261,9 @@ Go for fixed trusted publications. Defer local Blood editing until a browser ses
 ## M30
 
 [Browser editing](browser-editing.md) passed three fresh Chromium runs before integration, with a median of 1.8 ms for a warm edit and 65 calls. Reran the worker regression with the integrated 13,421,691-byte release Wasm build, including offline editing, failed edits and reopening.
+
+## M31
+
+[Procedural worlds](terrain.md) passed the four-plot walkthrough in Chromium 156.0.8078.79 using the integrated release compiler. One loopback run under concurrent build load reached Live in 1,506 ms and refreshed in 360 ms including the 170 ms debounce. Editing ease changed all four canvases. Adding dry and calling it from biome changed only biomes and the cutaway. Reopening a saved invalid draft restored the last accepted pixels. Prose edits, inert blood-run fences and recovery after division by zero passed. The browser supports trusted numeric documents with JavaScript sampling and rendering. The native closure and resource APIs remain separate.
+
+Integration checks passed for the native CLI session, recovery and two restarts, the portable test, browser editor and notebook. Strict Kaizen passed against ff394b43. Native M24–M28 runtime tests ran together, with separate restart walkthroughs for M24 and M26. The compiler and package trees in the reduced browser build matched the integrated tree. Full workspace lint and the workspace ratchet remain unverified.

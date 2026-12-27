@@ -1,5 +1,7 @@
 # M16 · Captured environments
 
+For later capture support see [typed bindings](bindings.md), [lexical closures](lexical.md) and [live evolution](evolution.md).
+
 The [restart host](../../apps/lifeblood-host/closure.blood) gives a pen and a marker the same mutable palette position. Run each command from the repository root after the [initial load](embedding.md).
 
 ```sh

@@ -1,5 +1,7 @@
 # M17 · Reactive views
 
+For checked Blood views and separate effectful actions see [reactive functions](reactive.md) and [resources](resources.md).
+
 Run `blood test pkg/lifeblood/views_tests.blood` for the [headless BFM example](../../pkg/lifeblood/views_tests.blood). It records one stroke at width 3 and changes the brush to width 7. Repeated refreshes return `circle(7)` and `Brush size is 7.` while the painting retains a single stroke at width 3. The preview is a textual drawing description. A BFM renderer would display it in a separate widget.
 
 ## Mount and refresh

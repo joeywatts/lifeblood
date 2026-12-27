@@ -46,7 +46,7 @@ priv fn prepare_function(mut s: LiveSession, b: lifeblood.Binding, mut stats: Li
     needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
     let c = check_binding(s.image, b)?
     let draft = s.image.clone()
-    let params = if c.params == "" { "" } else { c.params[2..c.params.len()].clone() }
+    let params = if c.params == "" { "" } else { c.params[2..c.params.len].clone() }
     let call = "${c.name}(${c.args})"
     if b.contract.native { call = "provide { LiveNative } { $call }" }
     draft.scratch = "fn cell($params) -> ${c.result} { $call }"

@@ -156,6 +156,12 @@ Passed 85 focused tests (72 executed, 13 cached), including the two-session API,
 
 Next is M14. Exercise a typed native provider with structured inputs, a recording implementation and denied access. Leave Markdown parsing and UI presentation to BFM.
 
+## M14 · from 76556ab2
+
+[Native services](embedding.md#m14--native-services) use a scoped Blood provider for each host-enabled submission or rerun. The guest sends a bounded operation name and four unsigned fields and receives a number. The headless test checks provider substitution, failure, denied calls, cleanup and restore without grants. External side effects survive later errors. A generic object ABI and untrusted execution remain outside this milestone.
+
+On Blood 0.0.23 (#304e45c1) with Clang 19, the three existing runtime tests passed with `blood test --db /tmp/lifeblood-m2-db compiler/drive/lifeblood/runtime_tests.blood`. The new direct case runs with `blood test --dev -k 'editable brush' compiler/drive/lifeblood/runtime_tests.blood`.
+
 ## M15 · Named persistent objects
 
 [Object contract and restart procedure](objects.md). Ran `blood test .`, `blood check .` and `blood lint .` on an isolated copy of pkg/lifeblood. Three package tests passed. A separate harness exercised the host painting round trip and public constructor from a second namespace. The full host save and restore commands exercise the same graph alongside the prepared M13 entry.

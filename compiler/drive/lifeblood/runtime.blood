@@ -68,7 +68,7 @@ pub fn LiveSession.snapshot(s: LiveSession) -> str fails { LiveFault } {
 }
 
 priv fn session_apply(mut s: LiveSession, action: SessionAction, input: str, mut stats: LiveMetrics) -> LiveOutcome
-    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.eval.Trap } {
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } fails { blood.eval.Gap, blood.eval.Trap } {
     if s.dir == "" {
         stats.issue = .Closed
         fail live_error("closed session")
@@ -100,7 +100,7 @@ priv fn session_apply(mut s: LiveSession, action: SessionAction, input: str, mut
 }
 
 priv fn session_report(mut s: LiveSession, action: SessionAction, source_id: str, input: str) -> LiveReport
-    needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } {
     let metrics = LiveMetrics {}
     if action is .Submit && input.len <= 32768 { s.submitted = input.clone() }
     let outcome = try { session_apply(mut s, action, input, mut metrics)? } catch {
@@ -119,16 +119,40 @@ priv fn session_report(mut s: LiveSession, action: SessionAction, source_id: str
 
 pub fn LiveSession.submit(mut s: LiveSession, source_id: str, input: str) -> LiveReport
     needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
-    session_report(mut s, .Submit, source_id, input)
+    provide { DeniedLiveHost } { session_report(mut s, .Submit, source_id, input) }
 }
 
 pub fn LiveSession.rerun(mut s: LiveSession) -> LiveReport
     needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
     let id = s.entry_id.clone()
-    session_report(mut s, .Rerun, id, "")
+    provide { DeniedLiveHost } { session_report(mut s, .Rerun, id, "") }
 }
 
 pub fn LiveSession.restore(mut s: LiveSession, source_id: str, data: str) -> LiveReport
     needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
-    session_report(mut s, .Restore, source_id, data)
+    provide { DeniedLiveHost } { session_report(mut s, .Restore, source_id, data) }
+}
+
+/// Each host layer authorizes its own operations and validates their arguments.
+pub service LiveHost {
+    fn call(operation: str, args: blood.eval.LiveArgs) -> u64 fails { LiveFault }
+}
+
+priv layer DeniedLiveHost: LiveHost {
+    fn call(operation: str, args: blood.eval.LiveArgs) -> u64 fails { LiveFault } {
+        fail LiveFault { message: "native service denied" }
+    }
+}
+
+/// Grant the current host provider to this evaluation only.
+pub fn LiveSession.submit_with_host(mut s: LiveSession, source_id: str, input: str) -> LiveReport
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } {
+    session_report(mut s, .Submit, source_id, input)
+}
+
+/// Reuse the checked entry with the provider in scope at invocation.
+pub fn LiveSession.rerun_with_host(mut s: LiveSession) -> LiveReport
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } {
+    let id = s.entry_id.clone()
+    session_report(mut s, .Rerun, id, "")
 }

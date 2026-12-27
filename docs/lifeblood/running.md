@@ -12,7 +12,7 @@ blood build --dev lifeblood_check.main -o /tmp/lifeblood-check
 /tmp/lifeblood-check /tmp/lifeblood bench
 ```
 
-Run `/tmp/lifeblood` for interactive input. It prints `ready` once and reads one command per line. EOF or `:quit` ends the session. Use `:stats` to toggle counters on subsequent replies. The VM budget is 100,000 steps per evaluation, shared across suspensions. The resumes counter counts compiler answers delivered to suspended calls.
+Run `/tmp/lifeblood` for interactive input. It prints `ready` once and reads one command per line. EOF or `:quit` ends the session. Use `:stats` to toggle counters on subsequent replies. The VM budget is 100,000 steps per evaluation, shared across suspensions. The resumes counter counts compiler and native answers delivered to suspended calls.
 
 ## Embed the runtime
 

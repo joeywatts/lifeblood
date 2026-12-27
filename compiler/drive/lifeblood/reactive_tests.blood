@@ -84,14 +84,19 @@ test "reactive refresh cannot repeat an explicit stroke even inside a drawing gr
         let indirect = "fn picture() -> u64 needs { LiveHost } { pull(\"view/paint\") }"
         assert s.submit("picture", indirect).outcome is .Defined(_)
         let log = std.sync.Mutex.new(StrokeLog {})
-        provide { LiveHost.Recording(log) } {
-            let event = s.submit_with_host("event", "provide { LiveNative } { paint() }")
-            assert event.outcome is .Number(1)
-            for name in ["paint", "picture", "picture"] {
-                assert s.refresh(name).outcome is .Error { kind: .Evaluation, message: "unauthorized view request", .. }
-            }
-        }
+        refresh_recording(mut s, log)
         let state = std.sync.Mutex.into_inner(move log)
         assert state.commands.len() == 1
+    }
+}
+
+priv fn refresh_recording(mut s: LiveSession, log: std.sync.Mutex<StrokeLog>)
+    needs { std.os.Libc, std.sys.Fs, std.sys.Process, std.r#test.Asserts } {
+    provide { LiveHost.Recording(log) } {
+        let event = s.submit_with_host("event", "provide { LiveNative } { paint() }")
+        assert event.outcome is .Number(1)
+        for name in ["paint", "picture", "picture"] {
+            assert s.refresh(name).outcome is .Error { kind: .Evaluation, message: "unauthorized view request", .. }
+        }
     }
 }

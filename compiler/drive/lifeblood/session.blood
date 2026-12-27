@@ -124,6 +124,8 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
     let definitions = live_uses_definitions(text)
     if text.contains("type_of") || text.contains("service_of") { text = type_literals(text, mut proofs)? }
     if definitions || uses_descriptors(text, image) { text = "$text\n$LIVE_TYPES\n" }
+    let native = text.contains("LiveHost") || text.contains("LiveNative") || text.contains("LiveArgs") || text.contains("lbNative")
+    if native { text = "$text\n$LIVE_NATIVE\n" }
     let reflective = refs.len() != 0 || definitions || (image.families.len() != 0 && live_uses_methods(text))
     if reflective { text = "$text\n${live_methods(image, replies)?}\n" }
     if definitions { text = "$text\n${definition_methods(image, replies, mut proofs)?}\n" }
@@ -151,7 +153,7 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
         return live_prepare(mut s, image, mut stats, replies, true)?
     }
     let p = blood.eval.live_program(move m)
-    if reflective && image.scratch == "" {
+    if (reflective || native) && image.scratch == "" {
         let known = [r.request.clone() for r in replies]
         p.enable_requests(known)
     }
@@ -229,7 +231,7 @@ priv fn live_expand(mut s: LiveSession, mut draft: LiveImage, input: str, mut st
         stage.code = true
         let p = live_infer(mut s, mut stage, mut stats, output is .Some(_), true)?
         let first = live_execute(mut p, stage, mut stats, true, part.slots)?
-        let result = live_resolve(mut s, mut p, mut stage, mut stats, move first, true, part.slots)?
+        let result = provide { DeniedLiveHost } { live_resolve(mut s, mut p, mut stage, mut stats, move first, true, part.slots)? }
         draft.families = stage.families.clone()
         if output is .Some(_) {
             if preview && part.prefix == "" && part.suffix == "" { return result.tree.clone() }
@@ -256,7 +258,7 @@ priv fn entry_value(image: LiveImage, value: blood.eval.LiveResult) -> LiveOutco
 }
 
 priv fn repeat_entry(mut s: LiveSession, mut stats: LiveMetrics) -> LiveOutcome
-    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.eval.Trap } {
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } fails { blood.eval.Gap, blood.eval.Trap } {
     if s.image.body == "" { fail live_error("no calculation") }
     let result = live_execute(mut s.last[0], s.image, mut stats)?
     if result.request is .Some(_) {
@@ -271,7 +273,7 @@ priv fn repeat_entry(mut s: LiveSession, mut stats: LiveMetrics) -> LiveOutcome
 }
 
 priv fn submit_source(mut s: LiveSession, input: str, mut stats: LiveMetrics) -> LiveOutcome
-    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.eval.Trap } {
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } fails { blood.eval.Gap, blood.eval.Trap } {
     let draft = s.image.clone()
     let line = live_expand(mut s, mut draft, input, mut stats)?
     if line.starts_with("macro ") { line = short_macro(line) ?? fail live_error("invalid macro signature") }
@@ -369,3 +371,15 @@ priv fn submit_source(mut s: LiveSession, input: str, mut stats: LiveMetrics) ->
     s.image = move draft
     entry_value(s.image, value)
 }
+
+priv const LIVE_NATIVE: str = """
+struct LiveArgs { a: u64, b: u64, c: u64, d: u64 }
+service LiveHost { fn call(operation: str, args: LiveArgs) -> u64 }
+layer LiveNative: LiveHost {
+    fn call(operation: str, args: LiveArgs) -> u64 { lbNative(operation, args) }
+}
+pub fn lbNative(operation: str, args: LiveArgs) -> u64 {
+    let empty: [u64; 0] = []
+    empty[0]
+}
+"""

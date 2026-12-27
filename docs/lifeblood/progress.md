@@ -155,3 +155,9 @@ The host verified A's edited result of 43, its unchanged saved 42 and B's indepe
 Passed 85 focused tests (72 executed, 13 cached), including the two-session API, multiline persistence, cleanup, VM continuation, tracing and GC cases. Five fresh host processes produced identical images. On an AMD EPYC 9V74 with four CPU equivalents and 16 GiB, median creation took 4.22 ms, first definition 11.90 ms and multiline replacement 8.63 ms. The median of five 100-run warm means was 2.91 µs with zero compiler checks. First definition ranged from 11.53 to 130.36 ms. These are small in-process samples with a fresh compiler store per launch, not GUI latency targets.
 
 Next is M14. Exercise a typed native provider with structured inputs, a recording implementation and denied access. Leave Markdown parsing and UI presentation to BFM.
+
+## M14 · from 76556ab2
+
+[Native services](embedding.md#m14--native-services) use a scoped Blood provider for each host-enabled submission or rerun. The guest sends a bounded operation name and four unsigned fields and receives a number. The headless test checks provider substitution, failure, denied calls, cleanup and restore without grants. External side effects survive later errors. A generic object ABI and untrusted execution remain outside this milestone.
+
+On Blood 0.0.23 (#304e45c1) with Clang 19, the three existing runtime tests passed with `blood test --db /tmp/lifeblood-m2-db compiler/drive/lifeblood/runtime_tests.blood`. The new direct case runs with `blood test --dev -k 'editable brush' compiler/drive/lifeblood/runtime_tests.blood`.

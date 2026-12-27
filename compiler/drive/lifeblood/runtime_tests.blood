@@ -56,3 +56,72 @@ test "closing a session twice removes its store and rejects new work" {
         assert (try s.snapshot()).ok() is .None
     }
 }
+
+priv struct StrokeLog {
+    priv commands: Vec<blood.eval.LiveArgs> = []
+    priv releases: u64 = 0
+}
+
+priv fn release_canvas(log: std.sync.Mutex<StrokeLog>) {
+    log.with { mut state => state.releases += 1 }
+}
+
+priv layer LiveHost.Recording(log: std.sync.Mutex<StrokeLog>): LiveHost {
+    defer release_canvas(log)
+    fn call(operation: str, args: blood.eval.LiveArgs) -> u64 fails { LiveFault } {
+        if operation != "canvas.draw" { fail LiveFault { message: "unknown operation" } }
+        if args.c == 0 { fail LiveFault { message: "empty brush" } }
+        log.with { mut state =>
+            state.commands.push(args)
+            state.commands.len()
+        }
+    }
+}
+
+priv layer LiveHost.Preview: LiveHost {
+    fn call(operation: str, args: blood.eval.LiveArgs) -> u64 fails { LiveFault } {
+        if operation != "canvas.draw" { fail LiveFault { message: "unknown operation" } }
+        args.c
+    }
+}
+
+priv fn run_brush(log: std.sync.Mutex<StrokeLog>) needs { std.os.Libc, std.sys.Fs, std.sys.Process } fails { LiveFault } {
+    let s = LiveSession.create()?
+    defer s.close()
+    let brush = "fn brush(x: u64, y: u64) -> u64 needs { LiveHost } { LiveHost.call(\"canvas.draw\", LiveArgs { a: x, b: y, c: 4, d: 42 }) }"
+    assert s.submit("brush", brush).outcome is .Defined(_)
+    let event = "provide { LiveNative } { brush(7, 8) + brush(7, 8) }"
+    assert s.submit("unwired", "brush(7, 8)").outcome is .Error { kind: .Check, .. }
+    assert s.submit("denied", event).outcome is .Error { kind: .Evaluation, message: "native service denied", .. }
+    provide { LiveHost.Recording(log) } {
+        assert s.submit_with_host("stroke", event).outcome is .Number(3)
+    }
+    provide { LiveHost.Preview } {
+        let preview = s.rerun_with_host()
+        assert preview.outcome is .Number(8) && preview.metrics.checks == 0
+    }
+    assert s.submit("brush", brush.replace("c: 4", "c: 0")).outcome is .Defined(_)
+    provide { LiveHost.Recording(log) } {
+        assert s.rerun_with_host().outcome is .Error { kind: .Evaluation, message: "empty brush", .. }
+    }
+    assert s.submit("brush", brush.replace("c: 4", "c: 9")).outcome is .Defined(_)
+    let restored = LiveSession.create()?
+    defer restored.close()
+    assert restored.restore("image", s.snapshot()?).outcome is .Restored
+    assert restored.rerun().outcome is .Error { kind: .Evaluation, message: "native service denied", .. }
+    provide { LiveHost.Recording(log) } {
+        assert restored.rerun_with_host().outcome is .Number(7)
+    }
+}
+
+test "editable brush calls scoped native providers without replay or persisted authority" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let log = std.sync.Mutex.new(StrokeLog {})
+        run_brush(log)?
+        let state = std.sync.Mutex.into_inner(move log)
+        assert state.releases == 3 && state.commands.len() == 4
+        let first = blood.eval.LiveArgs { a: 7, b: 8, c: 4, d: 42 }
+        let last = blood.eval.LiveArgs { a: 7, b: 8, c: 9, d: 42 }
+        assert state.commands == [first, first, last, last]
+    }
+}

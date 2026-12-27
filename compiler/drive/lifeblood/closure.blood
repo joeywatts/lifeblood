@@ -38,8 +38,7 @@ pub fn LiveSession.capture(mut s: LiveSession, id: str, target: str, capture: Li
     let contract = try { closure_target(s.image, target)? } catch {
         blood.eval.Gap { what } => fail LiveFault { message: what.clone() }
     }
-    s.objects.insert_closure(id, lifeblood.Closure { target: contract.name.clone(), object: object.clone(), field: field.clone() }) ??
-        fail LiveFault { message: "invalid closure identity or capture" }
+    s.objects.insert_closure(id, lifeblood.Closure { target: contract.name.clone(), object: object.clone(), field: field.clone() }) ?? fail LiveFault { message: "invalid closure identity or capture" }
 }
 
 /// Preserve the normal rerun entry. Only publish the successful result.

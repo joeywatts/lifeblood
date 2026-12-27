@@ -76,6 +76,7 @@ pub fn main() -> u8 {
     provide { std.sys.Clock.Live, std.sys.SystemEnv, std.os.Libc, std.sys.SystemProcess, std.sys.SystemFs, std.sys.SystemStdio } {
         try {
             let args = std.os.args()
+            if args.len() == 3 && args[0] == "brush" { return closure_main([args[1].clone(), args[2].clone()]) }
             if args.len() != 2 || (args[0] != "save" && args[0] != "restore") {
                 std.sys.Stdio.eprintln("usage: lifeblood-host save|restore PATH")
                 return 2

@@ -225,3 +225,7 @@ blood test --dev compiler/drive/lifeblood/*_tests.blood pkg/lifeblood/*_tests.bl
 Built three release Wasm modules from the integrated compiler and package sources in a reduced workspace. [Browser study and reproduction](browser.md). All five fresh Chromium processes verified execution, invalid source rejection, damaged store page rejection, pixel equality on reopening a saved fork, the stamp limit and invalid saved data. The medians of 1,000-call warm means were 32.7 µs for the VM brush, 48.6 µs for parsing and resolution, and 90.4 µs for the forest. The VM module was 1,699,436 bytes uncompressed.
 
 Go for fixed trusted publications. Defer local Blood editing until a browser session can persist compiler state and check edits. The browser example stores a deterministic stamp count. The native host demonstrates actual saved closures and code transfer. All roadmap milestones through M21 now have scoped prototype evidence. Strict Kaizen passed against M13. No full workspace ratchet was run.
+
+## M22
+
+[Persistent values](values.md) use compiler-derived JSON and structural schema codecs registered by the host. Sixteen isolated package tests, eleven integrated runtime and typed-value tests and strict Kaizen passed. The two-process coastal example restored height 71 and both references observed the same cursor update. Unknown codecs and incompatible checkpoints leave the old entry usable.

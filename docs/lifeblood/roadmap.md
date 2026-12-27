@@ -1,12 +1,12 @@
 # Lifeblood roadmap after M12
 
-**Proposed direction.** M12 is the implemented baseline. M13–M21 are proposed milestones with observable completion criteria. Start with the [M13 handoff](m13.md). [Blood Flavored Markdown (BFM)](bfm.md) is the first proposed application and a test of whether the runtime is useful outside the REPL.
+**Proposed direction.** [M13 embedding](embedding.md) is the current baseline. M14–M21 are proposed milestones with observable completion criteria. [Blood Flavored Markdown (BFM)](bfm.md) is the first proposed application and a test of whether the runtime is useful outside the REPL.
 
 The demonstration we want is a paint tutorial that contains its own working paint application. Draw a stroke, edit the brush implementation, keep drawing, close the process and reopen the document. The next stroke must use the edited brush and continue its state. Existing strokes must remain unchanged. A later milestone lets a reader copy that particular brush into another document.
 
 ## What we have
 
-The [M12 worker](running.md) uses Blood's resident compiler and VM. It can quote and transform code, inspect and install definitions, and [resolve effectful handles](handles.md). The logical image saves declarations, selected materialized values, symbolic bindings and a runnable expression. Try [handles.image](handles.image) or read the [verification log](progress.md).
+The [worker and embeddable runtime](running.md) use Blood's resident compiler and VM. Both can quote and transform code, inspect and install definitions, and [resolve effectful handles](handles.md). The logical image saves declarations, selected materialized values, symbolic bindings and a runnable expression. Try [handles.image](handles.image) or read the [verification log](progress.md).
 
 The current session owns a compiler store. Each evaluation has its own VM lifetime. Saving a handle records its contract and selected name. It does not preserve a general heap, a captured environment or a running event loop. [Compiler request suspension](resume.md) works within a session. Restoring arbitrary suspended computations remains a separate research problem.
 
@@ -16,7 +16,7 @@ Keep Lifeblood usable by any Blood host. BFM owns Markdown, document layout, edi
 
 | Milestone | Lifeblood completion test | BFM demonstration |
 | --- | --- | --- |
-| [M13 · Embedding](m13.md) | Two independent sessions in one process evaluate, edit, recover and restore through a typed API. The CLI uses the same implementation. | Run a trusted block and show its result and diagnostics beside the source. |
+| [M13 · Embedding](m13.md) | Two independent sessions in one process evaluate, edit, recover and restore through a typed API. The CLI uses the same implementation. | Headless host runs trusted blocks with IDs and diagnostics. Rendering beside source remains BFM work. |
 | M14 · Native services | A checked guest callback calls a native Blood provider with structured arguments. Test two providers, failure propagation, denied access and resource cleanup. | A pointer event calls an editable brush against a host canvas. A recording provider verifies the draw commands headlessly. |
 | M15 · Persistent objects | Save mutable records and collections reachable from named roots. Restore shared references and supported cycles in a fresh process. Reject incompatible schemas without losing the previous image. | Restore a painting, palette and shared brush settings without replaying strokes. |
 | M16 · Captured environments | Save a typed closure and its owned captures. Two closures sharing a counter still share it after restore. Reject escaping borrows and rebind external services at use. | Resume a brush partway through its color sequence. |

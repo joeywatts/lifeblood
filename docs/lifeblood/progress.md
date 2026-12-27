@@ -1,6 +1,6 @@
 # Lifeblood progress
 
-M12 was pushed to origin at `300f11d2`. [Roadmap after M12](roadmap.md) · [Proposed M13 handoff](m13.md) · [BFM application](bfm.md)
+[Roadmap](roadmap.md) · [M13 embedding](embedding.md) · [BFM application](bfm.md)
 
 ## M1 starting point
 
@@ -143,3 +143,15 @@ Pushed M11 to origin. M12 is local on lifeblood/m12. [First-class effectful hand
 Verified 82 focused tests (69 executed and 13 cached), the integration checker through two restarts and strict kaizen against d1cc41b2. No workspace-wide check, lint or ratchet verdict. Also exercised zero arguments, move and mut parameters and a structured result. On Blood 0.0.23 dev with Clang 19, opening handles.image took 90 checks. Both runs returned 42 in 78 VM steps with no checks or suspensions, emitting 130 then zero new bytecode words.
 
 Next, measure dispatch and negative lookup as catalogs grow. Consider removing the clone requirement on results and supporting generic specializations. Keep provider authority at the call site and preserve separate handling of resolution outcomes and target failures.
+
+## M13 · from a6f9064c
+
+Pushed the roadmap on lifeblood/m12 to origin. On lifeblood/m13 the first direct test at f05dd7df failed because LiveSession had no create operation. Commit 806a4dd3 separated the session API, terminal adapter and image operations. Commit a16e3895 added the independent Blood host package for BFM. The [guide](embedding.md) documents ownership, block boundaries, the multiline record and exact reproduction commands.
+
+Built the worker and host using Blood 0.0.23 (#304e45c1), Clang 19.1.7 and dev configuration with `--db /tmp/lifeblood-m2-db` on Linux x86-64. Ran the unchanged M12 integration checker against the M13 CLI through two restarts. Strict kaizen passed against a6f9064c. No workspace-wide check, lint or ratchet verdict.
+
+The host verified A's edited result of 43, its unchanged saved 42 and B's independent 49. It attributed the bad edit to A/adjust at bytes 27..31, retained the previous definition, caught a trap and saved a handle. A second process restored the handle, rejected a truncated checkpoint and retained the prepared calculation. The CLI also read that image and returned 43. An escaped multiline function containing a comment, repeated spaces and literal percent escapes survived a byte-for-byte CLI image round trip.
+
+Passed 85 focused tests (72 executed, 13 cached), including the two-session API, multiline persistence, cleanup, VM continuation, tracing and GC cases. Five fresh host processes produced identical images. On an AMD EPYC 9V74 with four CPU equivalents and 16 GiB, median creation took 4.22 ms, first definition 11.90 ms and multiline replacement 8.63 ms. The median of five 100-run warm means was 2.91 µs with zero compiler checks. First definition ranged from 11.53 to 130.36 ms. These are small in-process samples with a fresh compiler store per launch, not GUI latency targets.
+
+Next is M14. Exercise a typed native provider with structured inputs, a recording implementation and denied access. Leave Markdown parsing and UI presentation to BFM.

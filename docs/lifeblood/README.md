@@ -1,6 +1,6 @@
 # Lifeblood
 
-[Roadmap after M12](roadmap.md) · [M13 embedding handoff](m13.md) · [Blood Flavored Markdown](bfm.md)
+[Roadmap](roadmap.md) · [M13 embedding guide](embedding.md) · [M13 acceptance criteria](m13.md) · [Blood Flavored Markdown](bfm.md)
 
 Proposed direction for the fork · [First milestone and handoff](milestone.md) · [Build and run](running.md) · [Progress](progress.md) · [M2 expressions and macros](expressions.md) · [M3 typed quotes](typed.md) · [M4 general templates](templates.md) · [M5 typed arenas](arena.md) · [M6 guest reflection](replay.md) · [M7 resumable calls](resume.md) · [M8 live definitions](definitions.md) · [M9 typed function references](references.md) · [M10 runtime signatures](signatures.md) · [M11 resolved types and effectful calls](effects.md) · [M12 first-class effectful handles](handles.md)
 

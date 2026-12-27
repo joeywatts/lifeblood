@@ -5,7 +5,7 @@ pub fn Graph.fragment(g: Graph, name: str) -> Graph fails { Error } {
     let id = g.root(name) ?? fail .Missing
     let roots: Vec<Root> = [Root { name: name.clone(), id }]
     let objects = reachable_from(g, roots)?
-    Graph { roots, objects }
+    Graph { roots, objects, codecs: g.codecs.clone() }
 }
 
 priv fn prefix_edge(mut value: Value, prefix: str) {

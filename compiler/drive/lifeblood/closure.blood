@@ -10,7 +10,7 @@ pub enum LiveCapture {
 /// Require the exact built-in types, parameter conventions and native
 /// service row. Use the same parsed contract as handle dispatch. Only the
 /// checked declaration's own identifier can enter generated Blood.
-priv fn closure_target(image: LiveImage, name: str) -> CallContract fails { blood.eval.Gap } {
+priv fn binding_target(image: LiveImage, name: str) -> CallContract fails { blood.eval.Gap } {
     if !blood.derive_out_ident_ok(name) { fail live_error("invalid closure target") }
     for v in image.values {
         if v.before == name { fail live_error("shadowed closure target") }
@@ -18,18 +18,24 @@ priv fn closure_target(image: LiveImage, name: str) -> CallContract fails { bloo
     for item in image.functions {
         if item.before != name || !item.after.starts_with("fn ") { continue }
         let proofs = TypeProofs {}
-        if call_contract(item, image.ops, mut proofs)? is .Some(c) &&
-            c.params == ", arg0: u64, arg1: u64" && c.result == "u64" && c.rows == " needs { LiveHost }" {
-            return c.clone()
-        }
-        fail live_error("expected (u64, u64) -> u64 needs { LiveHost }")
+        return call_contract(item, image.ops, mut proofs)? ?? fail live_error("unsupported closure target")
     }
     fail live_error("unknown closure target")
 }
 
-priv fn check_closures(image: LiveImage, objects: lifeblood.Graph, extra: Option<str> = .None) fails { blood.eval.Gap } {
-    let closures = objects.closures(extra) ?? fail live_error("invalid captured environment")
+priv fn closure_target(image: LiveImage, name: str) -> CallContract fails { blood.eval.Gap } {
+    let c = binding_target(image, name)?
+    if c.params != ", arg0: u64, arg1: u64" || c.result != "u64" || c.rows != " needs { LiveHost }" {
+        fail live_error("expected (u64, u64) -> u64 needs { LiveHost }")
+    }
+    move c
+}
+
+priv fn check_closures(image: LiveImage, objects: lifeblood.Graph, extra: Option<str> = .None, resident: bool = false) fails { blood.eval.Gap } {
+    let closures = objects.closures(extra, resident) ?? fail live_error("invalid captured environment")
     for c in closures { let _ = closure_target(image, c.target)? }
+    let bindings = objects.bindings(extra, resident) ?? fail live_error("invalid typed environment")
+    for b in bindings { let _ = check_binding(image, b)? }
 }
 
 pub fn LiveSession.capture(mut s: LiveSession, id: str, target: str, capture: LiveCapture) fails { LiveFault } {
@@ -46,17 +52,14 @@ priv fn run_closure(mut s: LiveSession, id: str, argument: u64, mut stats: LiveM
     needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } fails { blood.eval.Gap, blood.eval.Trap } {
     let c = s.objects.closure(id) ?? fail live_error("invalid closure")
     let .Some(.Number(state)) = s.objects.read(c.object, c.field) else { fail live_error("invalid captured field") }
-    stats.issue = .Check
-    let contract = closure_target(s.image, c.target)?
-    let draft = s.image.clone()
-    draft.body = "provide { LiveNative } { ${contract.name}(${state}u64, ${argument}u64) }"
-    draft.code = false
-    draft.boolean = false
-    draft.result = .None
-    let p = live_prepare(mut s, draft, mut stats)?
-    let first = live_execute(mut p, draft, mut stats)?
-    let value = live_resolve(mut s, mut p, mut draft, mut stats, move first)?
-    let .Number(next) = entry_value(draft, value) else { fail live_error("invalid closure result") }
+    let binding = lifeblood.Binding {
+        target: c.target.clone(), captures: [],
+        contract: lifeblood.Contract { params: [.Number, .Number], result: .Number, native: true }
+    }
+    let index = prepare_function(mut s, binding, mut stats)?
+    let inputs: Vec<lifeblood.Value> = [.Number(state), .Number(argument)]
+    let result = execute_function(mut s.prepared[index].program, binding, inputs, mut stats)?
+    let .Number(next) = result else { fail live_error("invalid closure result") }
     s.objects.set(c.object, c.field, .Number(next)) ?? fail live_error("invalid captured field")
     .Number(next)
 }

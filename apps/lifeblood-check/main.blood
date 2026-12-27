@@ -99,6 +99,7 @@ priv fn run_stage(binary: str, dir: str, script: str, stage: u64, path: str, ben
             signature_checks(mut c, "$path.discovery", stage)?
             effect_checks(mut c, "$path.effects", stage)?
             handle_checks(mut c, "$path.handles", stage)?
+            lexical_checks(mut c, "$path.lexical", stage)?
         }
     } catch {
         err => { c.abort(); fail err }

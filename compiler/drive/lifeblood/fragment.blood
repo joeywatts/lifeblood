@@ -83,7 +83,7 @@ priv fn merge_fragment(mut s: LiveSession, data: str, prefix: str)
     if data.len > LIVE_LIMIT { fail live_error("fragment too large") }
     let tail = std.text.strip_prefix(data, FRAGMENT_HEADER) ?? fail live_error("invalid fragment version")
     let rows = std.text.split_once(tail, "\n") ?? fail live_error("missing service requirements")
-    let part = decode_checkpoint(rows.after)?
+    let part = decode_checkpoint(rows.after, s.objects)?
     if part.objects.roots().len() != 1 || fragment_data(mut s, part.image, part.objects)? != data {
         fail live_error("unexpected fragment contents or requirements")
     }
@@ -101,7 +101,7 @@ priv fn merge_fragment(mut s: LiveSession, data: str, prefix: str)
     let _ = validated_snapshot(image, objects, .None) ?? fail live_error("invalid merged image")
     let stats = LiveMetrics {}
     let checked = live_prepare(mut s, image, mut stats)?
-    s.image = move image
+    publish_image(mut s, move image)
     s.objects = move objects
     s.last = [move checked]
 }

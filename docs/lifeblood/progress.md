@@ -237,3 +237,7 @@ Go for fixed trusted publications. Defer local Blood editing until a browser ses
 ## M24
 
 [Lexical closures](lexical.md) infer captures at the prompt. The cumulative native build restored a shared counter at 10 in a second process. Advancing by 2 gave 12 through both closures. Rebinding total to 100 left the old reader at 12. The M24–M28 runtime checks here use the integrated M28 build.
+
+## M25
+
+[Prepared calls](prepared.md) reused the adapter for changing arguments and live fields. Two runs of 1,000 calls averaged 8.727 and 13.720 µs per warm call with zero compiler checks. Cold calls took 8.957 and 10.751 ms. Tests cover invalidation and provider rebinding.

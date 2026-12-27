@@ -1,0 +1,32 @@
+namespace blood.drive
+
+@derive(std.Json, std.JsonSchema, Eq)
+priv enum Elevation { Sea, Land(i64) }
+
+@derive(std.Json, std.JsonSchema, Eq)
+priv struct Transect { priv samples: Vec<Elevation> }
+
+test "checkpoint checks derived record contracts before publishing graph and entry" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        defer s.close()
+        assert s.submit("entry", "42").outcome is .Number(42)
+        let row = Transect { samples: [.Sea, .Land(7)] }
+        s.objects.insert_value("row", row)?
+        s.objects.bind("coast", "row")?
+        let data = s.snapshot()?
+        let target = LiveSession.create()?
+        defer target.close()
+        assert target.submit("other", "9").outcome is .Number(9)
+        let before = target.snapshot()?
+        assert target.restore("unknown", data).outcome is .Error { kind: .Image, .. }
+        assert target.snapshot()? == before
+        assert target.rerun().outcome is .Number(9)
+        target.objects.register_value<Transect>()
+        assert target.restore("coast", data).outcome is .Restored
+        assert target.objects.value<Transect>("row")? == row
+        assert target.rerun().outcome is .Number(42)
+        assert target.restore("bad", data.replace("Land", "Rock")).outcome is .Error { kind: .Image, .. }
+        assert target.snapshot()? == data
+    }
+}

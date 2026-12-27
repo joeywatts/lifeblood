@@ -1,5 +1,7 @@
 # M21 · Browser feasibility
 
+M21 measured fixed publications. [M30](browser-editing.md) revisits the editing decision for pure numeric Blood using a resident in-memory compiler.
+
 **Viewing — go for a fixed, trusted publication.** [Growing ink](../../bench/wasm/lifeblood/index.html) runs a small brush in the Lifeblood VM. The ordinary page loads only the brush module. A reader can add stamps, save a local fork and reopen it after reloading. The published page always starts with the original 48 stamps. The fork records a stamp count for this deterministic drawing in one origin-local storage slot. The next save replaces it. The browser may deny or clear storage.
 
 **Local Blood editing — no-go.** Parsing and resolution work in Chromium. The [session constructor](../../compiler/drive/lifeblood/runtime.blood) still creates a temporary directory and a compiler store with filesystem, process and libc services. The in-memory forest test covers a layer below that interface. No browser implementation of these services, durable compiler session, full checking or guest replacement was demonstrated. Reconsider editing after a browser host checks a replacement, rejects an invalid edit without losing the previous result and restores the edited document across a restart.

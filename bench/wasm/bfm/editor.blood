@@ -1,0 +1,66 @@
+/// One session per worker. Only UTF-8 and unsigned words cross the Wasm boundary.
+namespace bfm
+
+priv struct Editor {
+    priv session: blood.portable.Session
+    priv message: str = ""
+    priv value: u64 = 0
+}
+
+@export("editor_start")
+pub fn start() -> u64 {
+    let .Ok(handle) = std.hot.try_box_new(move Editor { session: blood.portable.Session.new() }) else { return 0 }
+    handle
+}
+
+/// A successful reply lists names in the session's index order.
+@export("editor_edit")
+pub fn edit(handle: u64, data: [u8]) -> u32 {
+    let .Some(e) = std.hot.try_box_take<Editor>(handle) else { return 0 }
+    let ok = try {
+        let source = std.text.from_utf8_slice(data)?
+        e.session.edit(source)?
+        e.message = std.text.join(e.session.names(), "\n")
+        1u32
+    } catch {
+        std.Malformed { .. } => {
+            e.message = "Invalid UTF-8"
+            0u32
+        }
+        blood.eval.Gap { what } => {
+            e.message = what.clone()
+            0u32
+        }
+    }
+    if std.hot.try_box_put(handle, move e) is .Some { return 0 }
+    ok
+}
+
+@export("editor_call")
+pub fn call(handle: u64, index: u32, args: [u64]) -> u32 {
+    let .Some(e) = std.hot.try_box_take<Editor>(handle) else { return 0 }
+    let ok = try {
+        e.value = e.session.call(index, args)?
+        1u32
+    } catch {
+        blood.eval.Gap { what } => {
+            e.message = what.clone()
+            0u32
+        }
+    }
+    if std.hot.try_box_put(handle, move e) is .Some { return 0 }
+    ok
+}
+
+@export("editor_value")
+pub fn value(handle: u64) -> u64 {
+    std.hot.try_with_box<Editor, u64>(handle, |e: Editor| -> u64 { e.value }) ?? 0
+}
+
+/// Return 256 at end of message, outside the range of UTF-8 bytes.
+@export("editor_byte")
+pub fn message_byte(handle: u64, index: u32) -> u32 {
+    std.hot.try_with_box<Editor, u32>(handle, |e: Editor| -> u32 {
+        if index.to_u64() < e.message.len() { e.message.byte(index.to_u64()).to_u32() } else { 256 }
+    }) ?? 256
+}

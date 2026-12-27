@@ -1,0 +1,136 @@
+/// An ordered, pure numeric Blood module. Only a fully linked revision is published.
+namespace blood.portable
+
+priv struct Function {
+    priv name: str
+    priv arity: u64
+    priv sig: blood.Sig
+    priv facts: blood.FactsSig
+    priv slots: Vec<u32>
+    priv unit: blood.link.LinkUnit
+}
+
+pub struct Session {
+    priv source: str = ""
+    priv functions: Vec<Function> = []
+    priv program: blood.eval.LiveProgram
+    pub calls: u64 = 0
+    pub checks: u64 = 0
+    pub reused: u64 = 0
+}
+
+pub fn Session.new() -> Session { Session { program: blood.eval.live_program(move compiler.empty_module()) } }
+
+pub fn Session.names(s: Session) -> Vec<str> { [f.name.clone() for f in s.functions] }
+
+pub fn Session.lookup(s: Session, name: str) -> Option<u32> {
+    for i in 0..s.functions.len() {
+        if s.functions[i].name == name { return .Some(i.to_u32()) }
+    }
+    .None
+}
+
+pub fn Session.arity(s: Session, index: u32) -> Option<u64> {
+    let .Some(f) = s.functions.get_view(index.to_u64()) else { return .None }
+    .Some(f.arity)
+}
+
+/// Indices belong to one revision. Look them up again after each successful edit.
+pub fn Session.call(mut s: Session, index: u32, args: [u64]) -> u64 fails { blood.eval.Gap } {
+    let arity = s.arity(index) ?? fail gap("unknown function")
+    if args.len() != arity { fail gap("expected $arity arguments") }
+    s.calls += 1
+    blood.eval.live_numeric(mut s.program, index, args)?
+}
+
+priv fn gap(what: str) -> blood.eval.Gap { blood.eval.Gap { what: what.clone() } }
+
+priv fn numeric(sig: blood.Sig, ty: blood.TyId) -> bool {
+    sig.types.nodes[ty.index()] is .Int { signed: false, bits: 64 }
+}
+
+priv fn compile(surface: blood.Surface, i: u64, names: blood.Names, env: blood.Sigs, previous: Vec<Function>) -> Function fails { blood.eval.Gap, blood.Rejected, blood.Unsupported, blood.own.SccRejected, blood.own.SccGap, std.Malformed, compiler.InvalidBir } {
+    let item = surface.items[i]
+    let .Fn { params, generics, .. } = item.kind else { fail gap("expected a function") }
+    if generics.len() != 0 || item.attrs.len() != 0 || item.contracts.len() != 0 || item.private_item {
+        fail gap("expected a public function without generics, attributes or contracts")
+    }
+    for p in params {
+        if p.default is .Some || p.attrs.len() != 0 || !(p.binder is .View) { fail gap("expected ordinary u64 parameters") }
+    }
+    let draft = blood.resolve.resolve_presented_at(surface, i.to_u32(), names, "")?.draft
+    let deps = env.clone()
+    for slot in draft.def.slots {
+        let row = for j in 0..deps.defs.len() {
+            if deps.defs[j] == slot.target { break j.to_u32() }
+        } else { fail gap("expected an earlier function") }
+        deps.slot.push(row)
+    }
+    let sig = blood.check.sig_of(draft.def, deps)?
+    let .Fn { params: inputs, ret, needs, fails, .. } = sig.node else { fail gap("expected a function") }
+    if needs.len() != 0 || fails.len() != 0 || !numeric(sig, ret) { fail gap("expected a pure function returning u64") }
+    for p in inputs { if !numeric(sig, p.ty) { fail gap("expected u64 parameters") } }
+    let id = blood.derived_def_hash(draft.def.stem, "function", item.name)
+    let (checked, closed) = blood.check.check_subject_with_sig(move draft, move deps, .Some(id), sig, item.name, "", .Some(.User), move .None, .None, move [], move [], .Some(""), move [], item.vis)?
+    let callees: Vec<Option<blood.FactsSig>> = [.Some(previous[row.to_u64()].facts.clone()) for row in closed.slot]
+    let input = blood.own.SccMemberInput { cfg: move checked.cfg, env: closed.clone(), base_callees: move callees, slot_to_member: Vec.filled(closed.slot.len(), Option<u32>.None), self_row: .None }
+    let solved = blood.own.solve_acyclic(input)?
+    let unit = blood.link.plan_unit(solved, [], closed)?.unit
+    let scan = blood.link.instance_scan(unit, id, closed)?
+    let linked = blood.link.LinkUnit { id, unit: move unit, refs: move scan.refs, nominals: move scan.nominals }
+    Function { name: item.name.clone(), arity: params.len(), sig, facts: solved.facts.sig.clone(), slots: closed.slot.clone(), unit: move linked }
+}
+
+priv fn rejected(diags: Vec<blood.Diag>) -> blood.eval.Gap {
+    gap(blood.drive_core.render_why_human(.Rejected { diags: diags.clone() }))
+}
+
+/// Reuse only a byte-identical prefix. All bindings visible to that prefix
+/// are earlier functions, so no edit in the suffix can change its meaning.
+pub fn Session.edit(mut s: Session, source: str) fails { blood.eval.Gap } {
+    if source == s.source && s.functions.len() != 0 {
+        s.reused += s.functions.len()
+        return
+    }
+    let surface = blood.parse(source) catch {
+        blood.Rejected { diags } => fail rejected(diags)
+    }
+    if surface.items.len() == 0 || surface.ns != "" || surface.scopes.len() != 0 { fail gap("expected top-level functions") }
+    let names = blood.Names { bindings: [], by_hash: [], prelude: [] }
+    let env = blood.Sigs { slot: [], defs: [], sigs: [], edges: [] }
+    let next: Vec<Function> = []
+    let prefix = 0u64
+    while prefix < source.len() && prefix < s.source.len() && source.byte(prefix) == s.source.byte(prefix) { prefix += 1 }
+    for i in 0..surface.items.len() {
+        let item = surface.items[i]
+        if names.bindings.contains(item.name) { fail gap("duplicate function ${item.name}") }
+        let f = if i < s.functions.len() && item.span.hi.to_u64() <= prefix && s.functions[i].name == item.name {
+            s.reused += 1
+            s.functions[i].clone()
+        } else {
+            s.checks += 1
+            compile(surface, i, names, env, next) catch {
+                blood.Rejected { diags } => fail gap("${item.name}: ${rejected(diags).what}")
+                blood.own.SccRejected { diags, .. } => fail gap("${item.name}: ${rejected(diags).what}")
+                blood.Unsupported { feature, .. } => fail gap("${item.name}: ${blood.feature_name(feature)}")
+                blood.eval.Gap { what } => fail gap("${item.name}: $what")
+                _ => fail gap("cannot lower ${item.name}")
+            }
+        }
+        names.bind(f.name, f.unit.id)
+        env.defs.push(f.unit.id)
+        env.lineages.push(.Instance { id: f.unit.id })
+        env.sigs.push(f.sig.clone())
+        env.edges.push([Option.Some(row) for row in f.slots])
+        next.push(move f)
+    }
+    let units = [f.unit.clone() for f in next]
+    let linked = blood.link.link_bir_named(units, env, [], [], [], "wasm32-unknown-unknown", .Report, .Some(units[0].id), .AllowWithProof, .VmHeap) catch {
+        compiler.BodyGap { reason } => fail gap(reason)
+        blood.Unsupported { feature, .. } => fail gap(blood.feature_name(feature))
+        _ => fail gap("cannot link numeric module")
+    }
+    s.program = blood.eval.live_program(move linked.wire.module)
+    s.source = source.clone()
+    s.functions = move next
+}

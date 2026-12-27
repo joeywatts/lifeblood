@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ridgeline · Blood</title>
+<style>
+  body {max-width: 44rem; margin: 7vh auto; padding: 0 5%; background: #f7f5ec; color: #183d35; font: 17px/1.5 system-ui}
+  h1 {font: bold 3.8rem Georgia; margin: .2em 0}
+  small {letter-spacing: .16em; font-weight: 650}
+  svg {display: block; width: 100%; background: #d4e7e3; border-radius: 10px}
+  textarea {display: block; margin: .8em 0; padding: 1em; box-sizing: border-box; width: 100%; font: 16px/1.5 monospace; background: white; color: inherit; border: 1px solid #749189; border-radius: 6px}
+  button {font: inherit; padding: .5em .95em; color: white; background: #19574c; border: 0; border-radius: 6px; cursor: pointer}
+  button:disabled {opacity: .5}
+  #save {background: #dae6dc; color: #183d35}
+  output {display: block; margin: 1em 0; white-space: pre-wrap; overflow-wrap: anywhere}
+  [data-state=error] {color: #95340e}
+  #metrics {font: .85em/1.6 monospace}
+</style>
+<main>
+  <small>BLOOD / LOCAL EDITOR</small>
+  <h1>Ridgeline</h1>
+  <svg viewBox="0 0 650 200" role="img" aria-label="Last successful ridge profile">
+    <circle cx="505" cy="55" r="30" fill="#ffad61"/>
+    <path fill="#227767" stroke="#17574d" stroke-width="2"/>
+  </svg>
+  <p><label for="source">Change the height rule for positions 0 through 64. Return a value from 0 to 100.</label></p>
+  <textarea spellcheck="false" rows="5" id="source">pub fn ridge(x: u64) -> u64 {
+    20 + x * (64 - x) / 20
+}</textarea>
+  <button id="run">Check &amp; draw</button>
+  <button id="save">Save locally</button>
+  <span id="saved" role="status"></span>
+  <output></output>
+  <p id="metrics"></p>
+</main>
+<script type="module">
+  const field = document.querySelector('#source')
+  const run = document.querySelector('#run')
+  const save = document.querySelector('#save')
+  const saved = document.querySelector('#saved')
+  const status = document.querySelector('output')
+  const worker = new Worker('./editor.js', {type: 'module'})
+  const key = 'blood.ridgeline'
+  let previous
+  let pending
+  let restore
+  function submit(source) {
+    run.disabled = save.disabled = true
+    pending = source
+    status.dataset.state = 'busy'
+    status.textContent = 'Checking locally…'
+    worker.postMessage(source)
+  }
+  worker.onmessage = ({data}) => {
+    if (data.error) {
+      status.dataset.state = 'error'
+      status.textContent = (previous ? 'Keeping the previous ridge. ' : '') + data.error
+    } else {
+      previous = pending
+      const profile = data.heights.map((height, i) => (i * 10 + 5) + ',' + (200 - height * 2))
+      document.querySelector('path').setAttribute('d', 'M0,200 L' + profile.join(' ') + ' L650,200 Z')
+      status.dataset.state = 'ok'
+      status.textContent = 'Checked 65 heights. Peak ' + Math.max(...data.heights) + '.'
+      document.querySelector('#metrics').textContent = data.bytes + ' bytes downloaded · ' +
+        data.initial + ' → ' + data.memory + ' bytes Wasm memory · ' + data.elapsed.toFixed(2) + ' ms'
+    }
+    if (restore !== undefined) {
+      const draft = restore
+      restore = undefined
+      submit(draft)
+    } else {
+      run.disabled = save.disabled = false
+    }
+  }
+  worker.onerror = () => {
+    status.dataset.state = 'error'
+    status.textContent = 'Worker failed. Reload to restart.'
+    save.disabled = false
+  }
+  field.oninput = () => { saved.textContent = '' }
+  run.onclick = () => submit(field.value)
+  save.onclick = () => {
+    try {
+      localStorage.setItem(key, JSON.stringify({draft: field.value, previous}))
+      saved.textContent = 'Saved'
+    } catch {
+      saved.textContent = 'Storage unavailable'
+    }
+  }
+  let initial = field.value
+  try {
+    const record = JSON.parse(localStorage.getItem(key))
+    if (typeof record?.draft === 'string') {
+      field.value = record.draft
+      if (typeof record.previous === 'string') initial = record.previous
+      if (initial !== field.value) restore = field.value
+    }
+  } catch {
+    saved.textContent = 'Could not read save'
+  }
+  submit(initial)
+</script>
+</html>

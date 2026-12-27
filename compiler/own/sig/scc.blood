@@ -969,6 +969,22 @@ priv fn sweep_serial_range(
     changed
 }
 
+/// The single-body path for ordered modules. Reject cycles before entering
+/// the solve, so a freestanding caller never links the parallel scheduler.
+pub fn solve_acyclic(member: SccMemberInput) -> CheckedBody fails { SccRejected, SccGap, blood.Unsupported } {
+    let cfg = sg_cfg(member)?
+    if sg_calls_group(cfg, member) { fail sg_malformed(0) }
+    let cur: Vec<blood.FactsSig> = if cfg.closures.rows.len() > 0 { [sg_top_sig(cfg)] } else { [] }
+    sg_acyclic(member, move cfg, cur)?
+}
+
+priv fn sg_acyclic(member: SccMemberInput, move cfg: blood.cfg.Cfg, cur: Vec<blood.FactsSig>) -> CheckedBody fails { SccRejected, SccGap, blood.Unsupported } {
+    let s = try { sg_solve(member, move cfg, cur, 0, [], false)? } catch { blood.Unsupported { feature, site, rule } => fail SccGap { member: 0, gap: blood.Unsupported { feature, site, rule } } }
+    let SgMember { solved, diags } = sg_close(member, 0, move s, Option<blood.FactsSig>.None)?
+    if diags.len() != 0 { fail SccRejected { member: 0, diags } }
+    solved
+}
+
 pub fn solve_scc_sigs(members: Vec<SccMemberInput>) -> Vec<CheckedBody> fails { SccRejected, SccGap, blood.Unsupported } {
     solve_scc_sigs_with(members, 1)?
 }
@@ -999,10 +1015,7 @@ priv fn solve_scc_sigs_with_options(members: Vec<SccMemberInput>, width: u64, fa
     // A lone non-recursive member (nearly every call) solves once: no rounds, nothing to hold.
     if n == 1 && !recursive {
         let cfg = cfgs.pop() ?? fail sg_malformed(0)
-        let s = try { sg_solve(members[0], move cfg, cur, 0, [], false)? } catch { blood.Unsupported { feature, site, rule } => fail SccGap { member: 0, gap: blood.Unsupported { feature, site, rule } } }
-        let SgMember { solved, diags } = sg_close(members[0], 0, move s, Option<blood.FactsSig>.None)?
-        if diags.len() != 0 { fail SccRejected { member: 0, diags } }
-        return [solved]
+        return [sg_acyclic(members[0], move cfg, cur)?]
     }
     // Each member's type table, worked out on its first round and reused by every later one.
     let known: Vec<Vec<TypeOwn>> = [Vec.new<TypeOwn>() for _g: blood.cfg.Cfg in cfgs]

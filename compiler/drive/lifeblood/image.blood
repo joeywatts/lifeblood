@@ -34,6 +34,10 @@ priv fn live_encode(image: LiveImage, header: str = LIVE_HEADER, objects: str = 
         } else { out = "$out${f.after}\n" }
     }
     for v in image.values {
+        if v.after.starts_with("slot ") {
+            out = "${out}slot ${v.before} ${v.after[5..v.after.len]}\n"
+            continue
+        }
         let tag = if v.after.starts_with("held ") { "held" } else if v.after.starts_with("fn") { "ref" } else if v.after.starts_with("LbTree") { "term" } else if v.after.starts_with("quote ") { "code" } else if v.after == "true" || v.after == "false" { "bool" } else { "val" }
         let value = if tag == "held" { v.after[5..v.after.len].clone() } else { v.after.clone() }
         out = "$out$tag ${v.before} $value\n"
@@ -84,6 +88,10 @@ priv fn decode_checkpoint(source: str, resident: lifeblood.Graph = lifeblood.Gra
             let body = "{${pair.after}"
             live_expression(body)?
             image.families[family].forms.push(LiveForm { body, args: children })
+        } else if current && row.starts_with("slot ") {
+            let pair = std.text.split_once(row[5..row.len], " ") ?? fail live_error("invalid lexical cell")
+            let _ = slot_text(objects, "slot ${pair.after}")?
+            live_put(mut image.values, pair.before, "slot ${pair.after}")?
         } else if current && row.starts_with("held ") {
             let pair = std.text.split_once(row[5..row.len], " ") ?? fail live_error("invalid held reference")
             let _ = held_spec(image, pair.after)?

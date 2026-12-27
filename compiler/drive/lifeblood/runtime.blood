@@ -98,7 +98,7 @@ priv fn session_apply(mut s: LiveSession, action: SessionAction, input: str, mut
             let candidate = decode_checkpoint(input, s.objects)?
             let LiveCheckpoint { image, objects } = move candidate
             s.objects.check_restore(objects) ?? fail live_error("incompatible object schema")
-            let checked = live_prepare(mut s, image, mut stats)?
+            let checked = live_prepare(mut s, materialized_image(image, objects)?, mut stats)?
             s.last = [move checked]
             s.image = move image
             s.objects = move objects

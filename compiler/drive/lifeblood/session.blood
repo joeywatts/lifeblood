@@ -105,6 +105,12 @@ priv fn prepare_collect(mut s: LiveSession, image: LiveImage, mut stats: LiveMet
         let locals = ""
         for i in 0..image.values.len() {
             let item = image.values[i]
+            if item.after.starts_with("slot ") {
+                let data = slot_text(s.objects, item.after)?
+                let literal = if data == "true" || data == "false" { data.clone() } else { "${data}u64" }
+                locals = "${locals}let ${item.before} = $literal\n"
+                continue
+            }
             if item.after.starts_with("held ") {
                 let spec = held_spec(image, item.after[5..item.after.len])?
                 locals = "${locals}let ${item.before} = ${spec.before} { name: ${blood.print.quoted_item(spec.after)} }\n"
@@ -267,6 +273,14 @@ priv fn entry_value(image: LiveImage, value: blood.eval.LiveResult) -> LiveOutco
 priv fn repeat_entry(mut s: LiveSession, mut stats: LiveMetrics) -> LiveOutcome
     needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } fails { blood.eval.Gap, blood.eval.Trap } {
     if s.image.body == "" { fail live_error("no calculation") }
+    for item in s.image.values {
+        if item.after.starts_with("slot ") {
+            let current = s.image.clone()
+            let p = live_prepare(mut s, current, mut stats)?
+            s.last = [move p]
+            break
+        }
+    }
     let result = live_execute(mut s.last[0], s.image, mut stats)?
     if result.request is .Some(_) {
         let draft = s.image.clone()
@@ -299,6 +313,7 @@ priv fn submit_source(mut s: LiveSession, input: str, mut stats: LiveMetrics) ->
         s.image = move draft
         return reply
     }
+    if lexical_call(mut s, line, mut stats)? is .Some(outcome) { return move outcome }
     let saved = reference_binding(line)?
     if line.starts_with("let .Found(") {
         let _ = live_prepare(mut s, draft, mut stats)?
@@ -331,6 +346,10 @@ priv fn submit_source(mut s: LiveSession, input: str, mut stats: LiveMetrics) ->
         }
         if key == "" { fail live_error("expected name") }
         line = pair.after.trim()
+        if !strict && lexical_definition(mut s, mut draft, key, line, mut stats)? {
+            s.image = move draft
+            return .Defined(key.clone())
+        }
     }
     if line.starts_with("inspect(") && line.ends_with(")") {
         line = line[8..line.len-1].trim()

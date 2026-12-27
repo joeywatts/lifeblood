@@ -1,6 +1,6 @@
 # Blood packages
 
-Blood's own packages. With a released compiler, `blood pkg add csv` fetches the matching version, and `blood map 'csv.*' --docs` then lists what it offers. Most have a README. Packages marked *early* have had the least testing and use, so expect more bugs and changes there.
+With a released compiler, `blood pkg add csv` fetches the matching version, and `blood map 'csv.*' --docs` then lists what it offers. Most have a README. Packages marked *early* are less tested and may change.
 
 > **Warning:** Blood's cryptography and TLS are early pre-alpha and unaudited: `std.crypto`, BLAKE3 in `std.hash`, `bls`, `kzg`, `merkle`, `secp256k1`, `tls`, and anything built on them, such as `jwt`. Don't use them in production.
 
@@ -126,7 +126,7 @@ Gzip, Deflate and Zstandard are in `std.compress`.
 - `blood_core`: shared types for assets, snapshots and caches
 - `git` (early): reads a local Git repository: index, objects, refs, history, diffs and status
 - `jni` (early): Java Native Interface bindings
-- `lifeblood` (early): persistent object graphs and read-only reactive views for trusted local documents
+- `lifeblood` (early): persistent document objects
 - `log`: where `std.Log` output goes: stderr, files or memory
 - `log.otlp`: sends `std.Log` output to an OpenTelemetry collector
 - `lua` (early): sandboxed Lua 5.1 interpreter

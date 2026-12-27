@@ -33,6 +33,7 @@ pub struct LiveSession {
     priv state: blood.query.ResidentState
     priv dir: str
     priv last: Vec<blood.eval.LiveProgram> = []
+    priv prepared: Vec<PreparedCall> = []
     priv arena: LiveArena = LiveArena {}
     priv proofs: Vec<std.text.Pair> = []
     priv entry_id: str = ""
@@ -287,7 +288,7 @@ priv fn repeat_entry(mut s: LiveSession, mut stats: LiveMetrics) -> LiveOutcome
         let p = s.last[0].clone()
         let final_value = live_resolve(mut s, mut p, mut draft, mut stats, move result)?
         s.last = [move p]
-        s.image = move draft
+        publish_image(mut s, move draft)
         return entry_value(s.image, final_value)
     }
     return entry_value(s.image, result)
@@ -295,6 +296,7 @@ priv fn repeat_entry(mut s: LiveSession, mut stats: LiveMetrics) -> LiveOutcome
 
 priv fn submit_source(mut s: LiveSession, input: str, mut stats: LiveMetrics) -> LiveOutcome
     needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } fails { blood.eval.Gap, blood.eval.Trap } {
+    if !input.contains("!") && lexical_call(mut s, input, mut stats)? is .Some(outcome) { return move outcome }
     let draft = s.image.clone()
     let line = live_expand(mut s, mut draft, input, mut stats)?
     if line.starts_with("macro ") { line = short_macro(line) ?? fail live_error("invalid macro signature") }
@@ -310,10 +312,10 @@ priv fn submit_source(mut s: LiveSession, input: str, mut stats: LiveMetrics) ->
         }
         let p = live_prepare(mut s, draft, mut stats)?
         s.last = [move p]
-        s.image = move draft
+        publish_image(mut s, move draft)
         return reply
     }
-    if lexical_call(mut s, line, mut stats)? is .Some(outcome) { return move outcome }
+    if input.contains("!") && lexical_call(mut s, line, mut stats)? is .Some(outcome) { return move outcome }
     let saved = reference_binding(line)?
     if line.starts_with("let .Found(") {
         let _ = live_prepare(mut s, draft, mut stats)?
@@ -323,7 +325,7 @@ priv fn submit_source(mut s: LiveSession, input: str, mut stats: LiveMetrics) ->
         live_put(mut draft.values, binding.before, binding.after)?
         let p = live_prepare(mut s, draft, mut stats)?
         s.last = [move p]
-        s.image = move draft
+        publish_image(mut s, move draft)
         return .Defined(binding.before.clone())
     }
     let key = ""
@@ -347,7 +349,7 @@ priv fn submit_source(mut s: LiveSession, input: str, mut stats: LiveMetrics) ->
         if key == "" { fail live_error("expected name") }
         line = pair.after.trim()
         if !strict && lexical_definition(mut s, mut draft, key, line, mut stats)? {
-            s.image = move draft
+            publish_image(mut s, move draft)
             return .Defined(key.clone())
         }
     }
@@ -394,7 +396,7 @@ priv fn submit_source(mut s: LiveSession, input: str, mut stats: LiveMetrics) ->
         p = live_prepare(mut s, draft, mut stats)?
     }
     s.last = [move p]
-    s.image = move draft
+    publish_image(mut s, move draft)
     entry_value(s.image, value)
 }
 
@@ -409,3 +411,11 @@ pub fn lbNative(operation: str, args: LiveArgs) -> u64 {
     empty[0]
 }
 """
+
+/// Checked adapters can depend on helpers, dispatch tables and shadowing.
+/// Retire them together whenever a new image replaces the working revision.
+/// Graph mutations alone change only the inputs read at invocation.
+priv fn publish_image(mut s: LiveSession, move image: LiveImage) {
+    s.prepared = []
+    s.image = move image
+}

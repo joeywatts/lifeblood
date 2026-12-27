@@ -40,10 +40,22 @@ pub fn LiveSession.bind_function(mut s: LiveSession, id: str, target: str,
     }
 }
 
+priv struct PreparedCall {
+    priv target: str
+    priv contract: lifeblood.Contract
+    priv program: blood.eval.LiveProgram
+}
+
 /// Only the checked declaration supplies source. All input values travel
 /// separately through VM parameters, including strings containing Blood.
-priv fn prepare_function(mut s: LiveSession, b: lifeblood.Binding, mut stats: LiveMetrics) -> blood.eval.LiveProgram
+priv fn prepare_function(mut s: LiveSession, b: lifeblood.Binding, mut stats: LiveMetrics) -> u64
     needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
+    for i in 0..s.prepared.len() {
+        if s.prepared[i].target != b.target { continue }
+        if s.prepared[i].contract != b.contract { fail live_error("changed binding contract") }
+        return i
+    }
+    stats.issue = .Check
     let c = check_binding(s.image, b)?
     let draft = s.image.clone()
     let params = if c.params == "" { "" } else { c.params[2..c.params.len].clone() }
@@ -52,12 +64,14 @@ priv fn prepare_function(mut s: LiveSession, b: lifeblood.Binding, mut stats: Li
     draft.scratch = "fn cell($params) -> ${c.result} { $call }"
     let p = live_prepare(mut s, draft, mut stats)?
     if b.contract.native { p.enable_requests([]) }
-    move p
+    s.prepared.push(PreparedCall { target: b.target.clone(), contract: b.contract.clone(), program: move p })
+    s.prepared.len() - 1
 }
 
 priv fn execute_function(mut p: blood.eval.LiveProgram, b: lifeblood.Binding, inputs: Vec<lifeblood.Value>, mut stats: LiveMetrics)
     -> lifeblood.Value needs { LiveHost } fails { blood.eval.Gap, blood.eval.Trap } {
     stats.issue = .Evaluation
+    defer p.discard_run()
     let args = inputs.clone()
     loop {
         let (value, words, steps) = blood.eval.live_value(mut p, false, false, [], [], false, true, .None, args)?
@@ -81,9 +95,14 @@ priv fn execute_function(mut p: blood.eval.LiveProgram, b: lifeblood.Binding, in
 priv fn call_function(mut s: LiveSession, id: str, args: Vec<lifeblood.Value>, mut stats: LiveMetrics) -> lifeblood.Value
     needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } fails { blood.eval.Gap, blood.eval.Trap } {
     let b = s.objects.binding(id) ?? fail live_error("invalid binding")
+    run_binding(mut s, b, args, mut stats)?
+}
+
+priv fn run_binding(mut s: LiveSession, b: lifeblood.Binding, args: Vec<lifeblood.Value>, mut stats: LiveMetrics) -> lifeblood.Value
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } fails { blood.eval.Gap, blood.eval.Trap } {
     let inputs = s.objects.inputs(b, args) ?? fail live_error("invalid binding arguments")
-    let p = prepare_function(mut s, b, mut stats)?
-    let result = execute_function(mut p, b, inputs, mut stats)?
+    let index = prepare_function(mut s, b, mut stats)?
+    let result = execute_function(mut s.prepared[index].program, b, inputs, mut stats)?
     if b.writeback is .Some(i) {
         let c = b.captures[i]
         s.objects.set(c.object, c.field, result) ?? fail live_error("invalid writeback")

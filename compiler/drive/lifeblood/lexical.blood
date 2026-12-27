@@ -135,28 +135,31 @@ priv fn lexical_call(mut s: LiveSession, line: str, mut stats: LiveMetrics) -> O
     let id = s.objects.root(key) ?? return .None
     let b = s.objects.binding(id) ?? return .None
     if b.target != "lbLexical_$key" { return .None }
-    let cur = blood.ParseCursor { tokens: blood.parse_lex(line) ?? fail live_error("invalid call"), pos: 0 }
-    let tree = blood.new_surface()
-    let root = blood.parse_expr(mut cur, mut tree) ?? fail live_error("invalid call")
-    let .Call { callee, args, type_args } = tree.exprs[root.index()].kind else { fail live_error("expected direct closure call") }
-    if !type_args.is_empty() || !(blood.peek_kind(cur) is blood.Tok.End) || live_slice(line, tree.exprs[callee.index()].span) != key {
-        fail live_error("invalid closure call")
-    }
+    // A direct prompt command accepts only comma-separated scalar data.
+    // Avoid reparsing the call or interpolating a field into guest source.
+    let body = std.text.strip_suffix(pair.after, ")") ?? fail live_error("invalid closure call")
     let inputs: Vec<lifeblood.Value> = []
-    for arg in args {
-        if !(arg.binder is .View) { fail live_error("expected scalar argument") }
-        let raw = live_slice(line, tree.exprs[arg.value.index()].span)
-        for item in s.image.values {
-            if item.before != raw { continue }
-            raw = if item.after.starts_with("slot ") { slot_text(s.objects, item.after)? } else { item.after.clone() }
-            break
+    if body.trim() != "" {
+        for arg in body.split(",") {
+            let raw = arg.trim()
+            inputs.push(lexical_argument(s, raw) ?? fail live_error("expected scalar argument"))
         }
-        inputs.push(lexical_scalar(raw) ?? fail live_error("expected scalar argument"))
     }
-    match call_function(mut s, id, inputs, mut stats)? {
+    match run_binding(mut s, b, inputs, mut stats)? {
         .Number(n) => .Some(.Number(n))
         .Flag(v) => .Some(.Flag(v))
         .Text(t) => .Some(.Value { ty: "str", text: t.clone() })
         .Ref(_) => fail live_error("unexpected closure result")
     }
+}
+
+priv fn lexical_argument(s: LiveSession, raw: str) -> Option<lifeblood.Value> {
+    for item in s.image.values {
+        if item.before != raw { continue }
+        if item.after.starts_with("slot ") {
+            return s.objects.read(item.after[5..item.after.len], "value")
+        }
+        return lexical_scalar(item.after)
+    }
+    lexical_scalar(raw)
 }

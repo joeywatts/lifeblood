@@ -101,7 +101,7 @@ priv fn merge_fragment(mut s: LiveSession, data: str, prefix: str)
     let _ = validated_snapshot(image, objects, .None) ?? fail live_error("invalid merged image")
     let stats = LiveMetrics {}
     let checked = live_prepare(mut s, image, mut stats)?
-    s.image = move image
+    publish_image(mut s, move image)
     s.objects = move objects
     s.last = [move checked]
 }

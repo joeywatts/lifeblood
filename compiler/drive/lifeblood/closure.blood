@@ -52,17 +52,14 @@ priv fn run_closure(mut s: LiveSession, id: str, argument: u64, mut stats: LiveM
     needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } fails { blood.eval.Gap, blood.eval.Trap } {
     let c = s.objects.closure(id) ?? fail live_error("invalid closure")
     let .Some(.Number(state)) = s.objects.read(c.object, c.field) else { fail live_error("invalid captured field") }
-    stats.issue = .Check
-    let contract = closure_target(s.image, c.target)?
-    let draft = s.image.clone()
-    draft.body = "provide { LiveNative } { ${contract.name}(${state}u64, ${argument}u64) }"
-    draft.code = false
-    draft.boolean = false
-    draft.result = .None
-    let p = live_prepare(mut s, draft, mut stats)?
-    let first = live_execute(mut p, draft, mut stats)?
-    let value = live_resolve(mut s, mut p, mut draft, mut stats, move first)?
-    let .Number(next) = entry_value(draft, value) else { fail live_error("invalid closure result") }
+    let binding = lifeblood.Binding {
+        target: c.target.clone(), captures: [],
+        contract: lifeblood.Contract { params: [.Number, .Number], result: .Number, native: true }
+    }
+    let index = prepare_function(mut s, binding, mut stats)?
+    let inputs: Vec<lifeblood.Value> = [.Number(state), .Number(argument)]
+    let result = execute_function(mut s.prepared[index].program, binding, inputs, mut stats)?
+    let .Number(next) = result else { fail live_error("invalid closure result") }
     s.objects.set(c.object, c.field, .Number(next)) ?? fail live_error("invalid captured field")
     .Number(next)
 }

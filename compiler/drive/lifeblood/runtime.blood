@@ -55,7 +55,7 @@ pub fn LiveSession.close(mut s: LiveSession) needs { std.os.Libc } {
     if s.dir == "" { return }
     s.state.close()
     s.last = []
-    s.image = LiveImage {}
+    publish_image(mut s, LiveImage {})
     s.objects = lifeblood.Graph.new()
     s.proofs = []
     s.arena = LiveArena {}
@@ -100,7 +100,7 @@ priv fn session_apply(mut s: LiveSession, action: SessionAction, input: str, mut
             s.objects.check_restore(objects) ?? fail live_error("incompatible object schema")
             let checked = live_prepare(mut s, materialized_image(image, objects)?, mut stats)?
             s.last = [move checked]
-            s.image = move image
+            publish_image(mut s, move image)
             s.objects = move objects
             .Restored
         }

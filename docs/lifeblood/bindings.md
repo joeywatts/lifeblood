@@ -30,7 +30,7 @@ The example leaves the layer unchanged. Pass `.Some(1)` as the final argument to
 
 Ordinary read parameters and results support `u64`, `bool` and `str`. The guest declaration can be pure or require exactly `needs { LiveHost }`. Supply a host layer in scope for the embedding call, even for a pure guest. Only the native contract enables host requests. A saved binding carries its target name, ordered parameter kinds, result kind, service requirement, field names, graph edges and optional writeback index. The provider stays in the host.
 
-Snapshot and restore validate rooted bindings against the current declarations and graph. Each invocation prepares a temporary checked entry and passes values as VM arguments. Text, including quotes and newlines, stays data. The ordinary session entry remains available for rerun.
+Snapshot and restore validate rooted bindings against the current declarations and graph. The first call [prepares a checked entry](prepared.md). Each invocation passes values as VM arguments. Text, including quotes and newlines, stays data. The ordinary session entry remains available for rerun.
 
 Use full images for these bindings. The [fragment](fragments.md) dependency collector covers the [numeric brush](closures.md) path. Whole-record VM arguments, borrowed captures, generic declarations, failure rows and reflective requests remain outside this subset. Use trusted local inputs.
 

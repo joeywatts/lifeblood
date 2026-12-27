@@ -25,4 +25,4 @@ The graph owns the environment. Its identity survives restore even if the only p
 
 Under a scoped host provider, `s.invoke_closure("pen", 1)` checks the current target and runs it with the captured value and the argument. The returned number replaces the field. A compatible guest edit changes the next call. A missing or incompatible target prevents invocation and snapshot, and a bad checkpoint fails before publication. A trap or provider failure leaves the field unchanged. External effects already delivered are the provider's responsibility.
 
-Calls prepare a temporary entry, leaving the ordinary rerun entry intact. Only the updated field persists from that call. Definitions edited through the normal submission API persist in the session. Use trusted local inputs only.
+Calls reuse a [prepared entry](prepared.md), leaving the ordinary rerun entry intact. Only the updated field persists from that call. Definitions edited through the normal submission API persist in the session. Use trusted local inputs only.

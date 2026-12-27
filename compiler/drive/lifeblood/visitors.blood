@@ -161,6 +161,6 @@ priv fn arena_command(mut s: LiveSession, input: str, mut stats: LiveMetrics) ->
     }
     let checked = live_prepare(mut s, draft, mut stats)?
     s.last = [move checked]
-    s.image = move draft
+    publish_image(mut s, move draft)
     move reply
 }

@@ -193,3 +193,5 @@ With the M16 captures integrated, the standalone package passed all eight tests,
 [Inspector contract and restart example](inspection.md). Seven tests passed with `blood test .` on an isolated copy of pkg/lifeblood. `blood check .` and `blood lint .` passed with zero findings. Tests cover cycle and alias classification, closure inspection after restore, dangling links, depth and slot budgets. The session test exercises failed edits, navigation after a definition change and invocation after restore.
 
 Inspection budgets count headers and slots. An edit copies the graph and validates a checkpoint. Next, transfer one used brush into another image without bringing along unrelated roots or grants.
+
+The integrated host passed brush save, resume and inspect in three processes. Inspection printed the current brush definition and changed palette.color to 2. The marker drew that color and advanced to 0.

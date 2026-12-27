@@ -1,0 +1,118 @@
+namespace blood.drive
+
+/// Traverse the same resolved slots as the compiler, including nominal
+/// types and service declarations. IDs are discarded before serialization.
+priv fn fragment_dependencies(mut cs: blood.query.QuerySession, entry: blood_core.DefId) -> Vec<str>
+    needs { std.sys.Fs } fails { blood.query.QueryFault, blood.eval.Gap } {
+    let ids: Vec<blood_core.DefId> = [entry]
+    let labels: Vec<str> = []
+    while labels.len() < ids.len() {
+        let input = cs.member_at(ids[labels.len()])? ?? fail live_error("missing fragment dependency")
+        labels.push(blood.ingest.vis_label(input.name.label))
+        for target in input.targets {
+            if target is .Follow { lineage } {
+                let id = blood.query.as_id(lineage)
+                if !ids.contains(id) { ids.push(id) }
+            }
+        }
+    }
+    move labels
+}
+
+/// Prepare calls without executing them. Only static references to ordinary
+/// declarations survive. Verify the reduced program on its own as well.
+priv fn fragment_image(mut s: LiveSession, source: LiveImage, closures: Vec<lifeblood.Closure>) -> LiveImage
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
+    let image = LiveImage {}
+    if closures.is_empty() { return move image }
+    let calls = "provide { LiveNative } {\n"
+    let targets: Set<str> = Set.new()
+    for closure in closures {
+        let name = (closure_target(source, closure.target)?).name
+        if targets.insert(name.clone()) { calls.push("let _ = $name(0u64, 0u64)\n") }
+    }
+    calls.push("0u64\n}")
+    let probe = source.clone()
+    probe.scratch = "fn cell() -> u64 { $calls }"
+    let stats = LiveMetrics {}
+    let dependencies: Option<Vec<str>> = .Some([])
+    let _ = prepare_collect(mut s, probe, mut stats, mut dependencies, [], false)?
+    let names = dependencies ?? fail live_error("missing fragment dependencies")
+    for item in source.functions {
+        if !names.contains(item.before) { continue }
+        let refs: Vec<LiveSignatureRef> = []
+        let _ = reference_lower(item.after, mut refs)?
+        if !refs.is_empty() || live_uses_definitions(item.after) || live_uses_methods(item.after) || item.after.starts_with("handle ") {
+            fail live_error("dynamic fragment dependency")
+        }
+        image.functions.push(item.clone())
+    }
+    image.scratch = move probe.scratch
+    let _ = live_prepare(mut s, image, mut stats)?
+    image.scratch = ""
+    move image
+}
+
+priv const FRAGMENT_HEADER: str = "lifeblood-fragment 1\n"
+
+priv fn fragment_data(mut s: LiveSession, source: LiveImage, part: lifeblood.Graph) -> str
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
+    let closures = part.closures() ?? fail live_error("invalid fragment closure")
+    let requires_host = if closures.is_empty() { "none" } else { "LiveHost" }
+    let image = fragment_image(mut s, source, closures)?
+    let data = part.encode() ?? fail live_error("invalid fragment graph")
+    let text = "${FRAGMENT_HEADER}requires $requires_host\n${live_encode(image, LIVE_HEADER, data)}"
+    if text.len > LIVE_LIMIT { fail live_error("fragment too large") }
+    move text
+}
+
+/// Export one named root. The requirement row describes the service ABI,
+/// never a provider or a grant. No guest code executes during transfer.
+pub fn LiveSession.export_fragment(mut s: LiveSession, root: str) -> str
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { LiveFault } {
+    if s.dir == "" { fail LiveFault { message: "closed session" } }
+    let part = s.objects.fragment(root) ?? fail LiveFault { message: "missing or invalid fragment root" }
+    let source = s.image.clone()
+    try { fragment_data(mut s, source, part)? } catch {
+        blood.eval.Gap { what } => fail LiveFault { message: what.clone() }
+    }
+}
+
+priv fn merge_fragment(mut s: LiveSession, data: str, prefix: str)
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
+    if data.len > LIVE_LIMIT { fail live_error("fragment too large") }
+    let tail = std.text.strip_prefix(data, FRAGMENT_HEADER) ?? fail live_error("invalid fragment version")
+    let rows = std.text.split_once(tail, "\n") ?? fail live_error("missing service requirements")
+    let part = decode_checkpoint(rows.after)?
+    if part.objects.roots().len() != 1 || fragment_data(mut s, part.image, part.objects)? != data {
+        fail live_error("unexpected fragment contents or requirements")
+    }
+    let objects = s.objects.with_fragment(part.objects, prefix) ?? fail live_error("object, root or schema conflict")
+    let image = s.image.clone()
+    for item in part.image.functions {
+        for old in image.functions {
+            if item.before == old.before && item.after != old.after { fail live_error("definition conflict: ${item.before}") }
+        }
+        for old in image.values {
+            if item.before == old.before { fail live_error("value conflict: ${item.before}") }
+        }
+        live_put(mut image.functions, item.before, item.after)?
+    }
+    let _ = validated_snapshot(image, objects, .None) ?? fail live_error("invalid merged image")
+    let stats = LiveMetrics {}
+    let checked = live_prepare(mut s, image, mut stats)?
+    s.image = move image
+    s.objects = move objects
+    s.last = [move checked]
+}
+
+/// Prefix object IDs and the root name, or pass "" to preserve them.
+/// Reject collisions. Reuse only byte-identical declarations. Preserve the
+/// destination entry and publish the checked program and graph together.
+pub fn LiveSession.import_fragment(mut s: LiveSession, data: str, prefix: str)
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { LiveFault } {
+    if s.dir == "" { fail LiveFault { message: "closed session" } }
+    try { merge_fragment(mut s, data, prefix)? } catch {
+        blood.eval.Gap { what } => fail LiveFault { message: what.clone() }
+    }
+}

@@ -1,0 +1,136 @@
+namespace lifeblood
+
+/// Closed, read-only projections. Field and Length take the name of a view
+/// returning a reference. Choose follows only the selected view. Format
+/// surrounds a scalar result with literal text.
+pub enum View {
+    Root(str)
+    Field(str, str)
+    Length(str)
+    Choose(str, str, str)
+    Format(str, str, str)
+}
+
+@derive(Eq)
+pub enum Views.Error { InvalidName, Duplicate, Missing(str), WrongKind(str), Cycle(str) }
+
+@derive(Eq)
+priv enum Input { Root(str), Field(str, str), Length(str) }
+
+priv fn Input.read(input: Input, graph: Graph) -> Value fails { Views.Error } {
+    match input {
+        .Root(name) => .Ref(graph.root(name) ?? fail .Missing(name.clone()))
+        .Field(id, field) => graph.read(id, field) ?? fail .Missing("$id.$field")
+        .Length(id) => {
+            let object = graph.get(id) ?? fail .Missing(id.clone())
+            if object.element is .None { fail .WrongKind(id.clone()) }
+            .Number(object.items.len())
+        }
+    }
+}
+
+@derive(Eq)
+priv struct Observation { priv input: Input, priv value: Value }
+
+priv struct Projection {
+    priv name: str
+    priv source: View
+    priv reads: Vec<Observation> = []
+    priv result: Option<Value> = .None
+    priv active: bool = false
+    priv evaluations: u64 = 0
+}
+
+pub struct Views { priv entries: Vec<Projection> = [] }
+
+pub fn Views.new() -> Views { Views {} }
+
+priv fn Views.index(views: Views, name: str) -> Option<u64> {
+    for i in 0..views.entries.len() {
+        if views.entries[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+/// Names are immutable for the lifetime of a mount. Forward references are
+/// resolved at refresh so mutually exclusive branches may share definitions.
+pub fn Views.insert(mut views: Views, name: str, move source: View) fails { Views.Error } {
+    if name == "" { fail .InvalidName }
+    if views.index(name) is .Some { fail .Duplicate }
+    views.entries.push(Projection { name: name.clone(), source })
+}
+
+/// Successful evaluations since mount, excluding reuse.
+pub fn Views.evaluations(views: Views, name: str) -> Option<u64> {
+    let i = views.index(name) ?? return .None
+    .Some(views.entries[i].evaluations)
+}
+
+priv fn current(reads: Vec<Observation>, graph: Graph) -> bool {
+    for read in reads {
+        let value = read.input.read(graph) ?? return false
+        if value != read.value { return false }
+    }
+    true
+}
+
+priv fn observe(mut reads: Vec<Observation>, graph: Graph, move input: Input) -> Value fails { Views.Error } {
+    let value = input.read(graph)?
+    reads.push(Observation { input, value: value.clone() })
+    move value
+}
+
+priv fn Views.dependency(mut views: Views, graph: Graph, name: str, mut reads: Vec<Observation>) -> Value fails { Views.Error } {
+    let value = views.refresh(graph, name)?
+    let i = views.index(name) ?? fail .Missing(name.clone())
+    for read in views.entries[i].reads {
+        if !reads.contains(read) { reads.push(read.clone()) }
+    }
+    move value
+}
+
+priv fn Views.evaluate(mut views: Views, graph: Graph, source: View, mut reads: Vec<Observation>) -> Value fails { Views.Error } {
+    match source {
+        .Root(name) => observe(mut reads, graph, .Root(name.clone()))?
+        .Field(parent, field) => {
+            let .Ref(id) = views.dependency(graph, parent, mut reads)? else { fail .WrongKind(parent.clone()) }
+            observe(mut reads, graph, .Field(id.clone(), field.clone()))?
+        }
+        .Length(parent) => {
+            let .Ref(id) = views.dependency(graph, parent, mut reads)? else { fail .WrongKind(parent.clone()) }
+            observe(mut reads, graph, .Length(id.clone()))?
+        }
+        .Choose(condition, yes, no) => {
+            let .Flag(on) = views.dependency(graph, condition, mut reads)? else { fail .WrongKind(condition.clone()) }
+            if on { views.dependency(graph, yes, mut reads)? } else { views.dependency(graph, no, mut reads)? }
+        }
+        .Format(parent, prefix, suffix) => {
+            match views.dependency(graph, parent, mut reads)? {
+                .Number(n) => .Text("$prefix$n$suffix")
+                .Text(s) => .Text("$prefix$s$suffix")
+                .Flag(b) => .Text("$prefix$b$suffix")
+                .Ref(_) => fail .WrongKind(parent.clone())
+            }
+        }
+    }
+}
+
+/// Pull one result. Check the previous transitive read set against the
+/// supplied graph, including after restore. Publish new reads and output
+/// together only on success. Actions cannot be registered as views.
+pub fn Views.refresh(mut views: Views, graph: Graph, name: str) -> Value fails { Views.Error } {
+    let i = views.index(name) ?? fail .Missing(name.clone())
+    if views.entries[i].active { fail .Cycle(name.clone()) }
+    if views.entries[i].result is .Some(value) {
+        if current(views.entries[i].reads, graph) { return value.clone() }
+    }
+    views.entries[i].active = true
+    defer views.entries[i].active = false
+    let source = views.entries[i].source.clone()
+    let reads: Vec<Observation> = []
+    let result = views.evaluate(graph, source, mut reads)?
+    views.entries[i].result = .Some(result.clone())
+    views.entries[i].reads = move reads
+    views.entries[i].evaluations += 1
+    move result
+}

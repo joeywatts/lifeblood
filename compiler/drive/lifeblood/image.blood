@@ -8,8 +8,16 @@ priv const LIVE_V2: str = "lifeblood 2 blood-expr-v1"
 priv const LIVE_NUMERIC: str = "lifeblood 1 blood-u64-v1"
 priv const LIVE_LIMIT: u64 = 1048576
 
-priv fn live_encode(image: LiveImage, header: str = LIVE_HEADER) -> str {
+priv struct LiveCheckpoint { priv image: LiveImage, priv objects: lifeblood.Graph }
+
+priv fn object_record(objects: lifeblood.Graph) -> str fails { lifeblood.Error } {
+    if objects.roots().is_empty() { return "" }
+    objects.encode()?
+}
+
+priv fn live_encode(image: LiveImage, header: str = LIVE_HEADER, objects: str = "") -> str {
     let out = "$header\n"
+    if objects != "" { out = "${out}objects $objects\n" }
     for name in image.ops { out = "${out}expose $name\n" }
     for family in image.families { out = "${out}type ${family.ty}\n" }
     for i in 0..image.families.len() {
@@ -38,13 +46,21 @@ priv fn live_encode(image: LiveImage, header: str = LIVE_HEADER) -> str {
     "${out}end\n"
 }
 
-priv fn live_decode(source: str) -> LiveImage fails { blood.eval.Gap } {
+priv fn decode_checkpoint(source: str) -> LiveCheckpoint fails { blood.eval.Gap } {
     if source.len > LIVE_LIMIT || !source.ends_with("\nend\n") { fail live_error("incomplete or oversized image") }
     let image = LiveImage {}
+    let objects = lifeblood.Graph.new()
+    let record = ""
     let lines = std.text.lines(source)
     if lines.len() < 2 || lines.len() > 18000 || (lines[0] != LIVE_HEADER && lines[0] != LIVE_V3 && lines[0] != LIVE_V2 && lines[0] != LIVE_NUMERIC) { fail live_error("incompatible image") }
     for i in 1..(lines.len()-1) {
         let row = lines[i]
+        if i == 1 && lines[0] == LIVE_HEADER && row.starts_with("objects ") {
+            record = row[8..row.len].clone()
+            objects = lifeblood.Graph.decode(record) ?? fail live_error("invalid object graph")
+            if objects.roots().is_empty() { fail live_error("empty object graph") }
+            continue
+        }
         if row.len > 32780 && !row.starts_with("multiline ") { fail live_error("record too long") }
         let current = lines[0] == LIVE_HEADER
         if current && row.starts_with("type ") {
@@ -122,8 +138,9 @@ priv fn live_decode(source: str) -> LiveImage fails { blood.eval.Gap } {
             live_expression(live_lower(image.body, image.ops)?)?
         } else { fail live_error("unknown record") }
     }
-    if live_encode(image, lines[0]) != source { fail live_error("noncanonical image") }
-    move image
+    if live_encode(image, lines[0], record) != source { fail live_error("noncanonical image") }
+    check_closures(image, objects)?
+    LiveCheckpoint { image, objects }
 }
 
 priv fn write_image_text(data: str, path: str) needs { std.sys.Fs } fails { blood.eval.Gap } {

@@ -1,5 +1,11 @@
 namespace blood.drive
 
+priv fn live_decode(data: str) -> LiveImage fails { blood.eval.Gap } {
+    let candidate = decode_checkpoint(data)?
+    let LiveCheckpoint { image, .. } = move candidate
+    move image
+}
+
 test "Lifeblood rejects ambiguous, truncated or incompatible images" {
     for text in ["", "$LIVE_HEADER\nend", "$LIVE_HEADER\nval x 1\nval x 2\nend\n",
                  "$LIVE_HEADER\nval x 18446744073709551616\nend\n", "$LIVE_HEADER\nexpr 1\nexpr 2\nend\n",

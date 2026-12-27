@@ -1,0 +1,5 @@
+Package {
+    name: "lifeblood"
+    src: "."
+    caps: []
+}

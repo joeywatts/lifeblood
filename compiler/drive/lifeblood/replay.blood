@@ -116,11 +116,20 @@ priv fn live_answer(mut s: LiveSession, mut image: LiveImage, replies: Vec<LiveR
 
 priv fn live_resolve(mut s: LiveSession, mut p: blood.eval.LiveProgram, mut draft: LiveImage, mut stats: LiveMetrics,
     move value: blood.eval.LiveResult, expand: bool = false, slots: Vec<str> = []) -> blood.eval.LiveResult
-    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.eval.Trap } {
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } fails { blood.eval.Gap, blood.eval.Trap } {
     let replies: Vec<LiveReply> = []
     let installed = false
     while value.request is .Some(request) {
         if replies.len() >= 24 || stats.steps > 1000000 { fail live_error("live compilation budget") }
+        if request.action is .Native {
+            let answer = try { LiveHost.call(request.term, request.args)? } catch {
+                LiveFault { message } => fail live_error(message)
+            }
+            p.resume_native(move value, answer)?
+            stats.resumes += 1
+            value = live_execute(mut p, draft, mut stats, expand, slots)?
+            continue
+        }
         let reply = if request.action is .Tree {
             live_answer(mut s, mut draft, replies, request, mut stats)?
         } else if request.action is .Lookup | .TryLookup | .Reference {

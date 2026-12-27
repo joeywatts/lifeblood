@@ -64,7 +64,9 @@ priv fn live_headless(mut s: LiveSession, path: str, output: str) -> str
 pub fn lifeblood() -> u8 {
     provide { std.sys.SystemEnv, std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } {
         try {
-            let s = LiveSession.create()?
+            // A supervising host can remove the entire temporary tree after killing a worker.
+            let parent = blood.drive_core.env_text("TMPDIR")
+            let s = create_live_session(if parent.starts_with("/") { parent.clone() } else { "/tmp" })?
             defer s.close()
             let verbose = false
             let args = std.os.args()

@@ -1,0 +1,33 @@
+namespace lifeblood_host
+
+priv fn paint(mut g: lifeblood.Graph) fails { lifeblood.Error } {
+    g.insert(lifeblood.Object { id: "p1", schema: "painting", element: .Some(.Number), fields: [
+        lifeblood.Field { name: "brush", value: .Ref("b1") },
+        lifeblood.Field { name: "palette", value: .Ref("c1") }
+    ] })?
+    g.insert(lifeblood.Object { id: "c1", schema: "palette", element: .Some(.Text), fields: [
+        lifeblood.Field { name: "active", value: .Ref("b1") }
+    ] })?
+    g.insert(lifeblood.Object { id: "b1", schema: "brush", fields: [
+        lifeblood.Field { name: "width", value: .Number(3) },
+        lifeblood.Field { name: "owner", value: .Ref("p1") }
+    ] })?
+    g.bind("painting", "p1")?
+    g.push("p1", .Number(42))?
+    g.push("c1", .Text("ochre"))?
+}
+
+priv fn inspect_painting(mut g: lifeblood.Graph) fails { lifeblood.Error } {
+    let p = g.root("painting") ?? fail .Missing
+    let canvas = g.get(p) ?? fail .Missing
+    let .Some(.Ref(palette)) = g.read(p, "palette") else { fail .Missing }
+    let colors = g.get(palette) ?? fail .Missing
+    let .Some(.Ref(brush)) = g.read(palette, "active") else { fail .Missing }
+    if canvas.items != [.Number(42)] || colors.items != [.Text("ochre")] ||
+        g.read(brush, "owner") != .Some(.Ref(p.clone())) || g.read(brush, "width") != .Some(.Number(3)) {
+        fail .Incompatible
+    }
+    g.set(brush, "width", .Number(7))?
+    let .Some(.Ref(shared)) = g.read(p, "brush") else { fail .Missing }
+    if g.read(shared, "width") != .Some(.Number(7)) { fail .Incompatible }
+}

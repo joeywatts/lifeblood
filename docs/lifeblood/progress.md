@@ -155,3 +155,57 @@ The host verified A's edited result of 43, its unchanged saved 42 and B's indepe
 Passed 85 focused tests (72 executed, 13 cached), including the two-session API, multiline persistence, cleanup, VM continuation, tracing and GC cases. Five fresh host processes produced identical images. On an AMD EPYC 9V74 with four CPU equivalents and 16 GiB, median creation took 4.22 ms, first definition 11.90 ms and multiline replacement 8.63 ms. The median of five 100-run warm means was 2.91 µs with zero compiler checks. First definition ranged from 11.53 to 130.36 ms. These are small in-process samples with a fresh compiler store per launch, not GUI latency targets.
 
 Next is M14. Exercise a typed native provider with structured inputs, a recording implementation and denied access. Leave Markdown parsing and UI presentation to BFM.
+
+## M14 · from 76556ab2
+
+[Native services](embedding.md#m14--native-services) use a scoped Blood provider for each host-enabled submission or rerun. The guest sends a bounded operation name and four unsigned fields and receives a number. The headless test checks provider substitution, failure, denied calls, cleanup and restore without grants. External side effects survive later errors. A generic object ABI and untrusted execution remain outside this milestone.
+
+On Blood 0.0.23 (#304e45c1) with Clang 19, the three existing runtime tests passed with `blood test --db /tmp/lifeblood-m2-db compiler/drive/lifeblood/runtime_tests.blood`. The new direct case runs with `blood test --dev -k 'editable brush' compiler/drive/lifeblood/runtime_tests.blood`.
+
+The dedicated editable brush case passed (1 executed) after fixing the test to consume its linear recording mutex even on failure. The test checks provider substitution, cleanup, failure, repeated calls and default denial after restore.
+
+## M15 · Named persistent objects
+
+[Object contract and restart procedure](objects.md). Ran `blood test .`, `blood check .` and `blood lint .` on an isolated copy of pkg/lifeblood. Three package tests passed. A separate harness exercised the host painting round trip and public constructor from a second namespace. The full host save and restore commands exercise the same graph alongside the prepared M13 entry.
+
+The package uses a flat object table with linear lookup and a canonical JSON record. Reference targets are dynamically typed. Unsupported migrations and dangling reachable edges fail. The next case is restoring two callable environments that share one mutable object.
+
+Integrated M14 and M15. All 30 graph, runtime and image tests passed (29 executed and one cached). Strict Kaizen passed against M13. Separate lifeblood_host.main processes checked the painting graph and restored the handle result 43.
+
+## M16 · Captured environments
+
+[Contract and two-process verification](closures.md). Five isolated package tests passed with `blood test .` on a copy of pkg/lifeblood, followed by `blood check .` and `blood lint .` with zero findings. The runtime case covers edits, denied access, provider replacement, escaping borrows, shared state and rejection of a missing target on restore.
+
+Each call prepares a temporary entry. The supported environment exposes one mutable u64 slot. Next, track dependent reads so updating a brush invalidates a preview without repeating a stroke.
+
+The integrated compiler and package closure tests passed (3 executed). The host brush save and resume commands ran in separate processes, showing colors 0 then 1 and 2 with the next position back at 0.
+
+## M17 · Reactive views
+
+The [headless BFM check](views.md) changed width from 3 to 7. After three refresh passes the preview and label had each evaluated twice, the shared width twice and the independent color once. The encoded painting stayed byte-identical across refreshes. Tests also covered conditional read replacement, cycle recovery, missing and mistyped inputs, root rebinding and restored graphs.
+
+Blood 0.0.23 (#304e45c1) ran all six tests in a fresh standalone copy of the M15 and M17 package files with `blood test .`. All passed uncached. `blood check .` passed and `blood lint .` reported zero findings. Views are host projections with on-demand validation. The next case is bounded inspection of a brush with a back edge to its painting.
+
+With the M16 captures integrated, the standalone package passed all eight tests, check and lint.
+
+## M18 · Object inspection
+
+[Inspector contract and restart example](inspection.md). Seven tests passed with `blood test .` on an isolated copy of pkg/lifeblood. `blood check .` and `blood lint .` passed with zero findings. Tests cover cycle and alias classification, closure inspection after restore, dangling links, depth and slot budgets. The session test exercises failed edits, navigation after a definition change and invocation after restore.
+
+Inspection budgets count headers and slots. An edit copies the graph and validates a checkpoint. Next, transfer one used brush into another image without bringing along unrelated roots or grants.
+
+The integrated host passed brush save, resume and inspect in three processes. Inspection printed the current brush definition and changed palette.color to 2. The marker drew that color and advanced to 0.
+
+## M19 · Portable image fragments
+
+[Transfer contract and restart commands](fragments.md). Seven isolated package tests passed on Blood 0.0.23 (#304e45c1) with `blood test .` on a copy of pkg/lifeblood. `blood check .` and `blood lint .` passed with zero findings. The graph cases exercise shared captures, cycles, prefixed identities, schema conflicts and missing edges. The compiler test exercises transitive helper and type selection, provider denial, conflict rollback and independent copies.
+
+Transfer checks a reduced program before publication. It supports static declarations and the M16 service contract. A dynamic lookup can depend on arbitrary session content and remains outside the portable subset. The next boundary is enforcing host authorization and resource limits for unfamiliar files.
+
+## M20 · Restricted image host
+
+The [guard and verification commands](guard.md) cover static viewing, one authorized image, signal cancellation and revocation, resource limits, and cleanup. Run it on Linux with a trusted worker built from this revision. The CLI honors an absolute TMPDIR so an interrupted worker's store stays inside the host's disposable directory.
+
+On Linux x86-64 with Blood 0.0.23, an isolated copy of apps/lifeblood-guard passed four tests with `blood test --dev .`, `blood check .` and `blood lint .`. The tests exercise terminal escaping, import overflow, the worker command and limits, and cancellation, revocation and timeout with a live child. A dev build against the earlier M13 worker returned 42 from handles.image in 454, 310 and 314 ms wall time. It rejected a truncated image and an ambient clock request. SIGINT and SIGTERM each reaped a running worker with zero result bytes. M13 ignored TMPDIR, so its two interrupted stores needed manual cleanup.
+
+The runtime test covers denied ambient services and withdrawal of an explicit provider across rerun and restore. The remaining security question is independent OS confinement if the trusted compiler or VM fails. Keep unfamiliar documents in static mode pending that evidence.

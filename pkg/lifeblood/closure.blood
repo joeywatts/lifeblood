@@ -1,0 +1,43 @@
+namespace lifeblood
+
+/// One state transition over an image-owned numeric field. The reference
+/// keeps the whole object reachable, including any other captured state.
+pub struct Closure {
+    pub target: str
+    pub object: str
+    pub field: str
+}
+
+priv const CLOSURE_SCHEMA: str = "lifeblood.closure.u64"
+
+/// Validate the data portion of the contract. The embedding session checks
+/// the symbol and guest signature against its own current definitions.
+pub fn Graph.closure(g: Graph, id: str) -> Closure fails { Error } {
+    let i = object_index(g, id) ?? fail .Missing
+    if g.objects[i].schema != CLOSURE_SCHEMA || g.objects[i].version != 1 || g.objects[i].element is .Some(_) || g.objects[i].fields.len() != 3 { fail .Incompatible }
+    let .Some(.Text(target)) = g.read(id, "target") else { fail .Incompatible }
+    let .Some(.Ref(environment)) = g.read(id, "object") else { fail .Incompatible }
+    let .Some(.Text(field)) = g.read(id, "field") else { fail .Incompatible }
+    if target == "" || !(g.read(environment, field) is .Some(.Number(_))) { fail .Incompatible }
+    Closure { target: target.clone(), object: environment.clone(), field: field.clone() }
+}
+
+pub fn Graph.insert_closure(mut g: Graph, id: str, c: Closure) fails { Error } {
+    if c.target == "" || !(g.read(c.object, c.field) is .Some(.Number(_))) { fail .Incompatible }
+    g.insert(Object { id: id.clone(), schema: CLOSURE_SCHEMA, fields: [
+        Field { name: "target", value: .Text(c.target.clone()) },
+        Field { name: "object", value: .Ref(c.object.clone()) },
+        Field { name: "field", value: .Text(c.field.clone()) }
+    ] })?
+}
+
+/// Include closures reachable from document roots and an optional additional object.
+pub fn Graph.closures(g: Graph, extra: Option<str> = .None) -> Vec<Closure> fails { Error } {
+    let out: Vec<Closure> = []
+    let roots = g.roots()
+    if extra is .Some(id) { roots.push(Root { name: id.clone(), id: id.clone() }) }
+    for obj in reachable_from(g, roots)? {
+        if obj.schema == CLOSURE_SCHEMA { out.push(g.closure(obj.id)?) }
+    }
+    move out
+}

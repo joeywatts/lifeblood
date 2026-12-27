@@ -1,0 +1,7 @@
+Package {
+    name: "lifeblood-guard"
+    src: "."
+    entry: "lifeblood_guard.main"
+    caps: [.Env, .Fs, .Process, .Stdio]
+    ffi: Ffi { symbols: [] }
+}

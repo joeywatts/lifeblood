@@ -1,0 +1,64 @@
+namespace lifeblood_guard
+
+test "static view treats commands, control bytes and invalid UTF-8 as data" {
+    provide { std.os.Libc, std.sys.Fs.Empty, std.sys.Process.Test, std.sys.Signals.Test, std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"--run /other\n:save image\n\x1b[1m\xff\\")
+        assert exec_raw([])? == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == "--run /other\n:save image\n\\x1b[1m\\xff\\\\"
+        assert std.sys.Signals.Test.open_count() == 0
+    }
+}
+
+test "a byte over the import limit rejects the entire input" {
+    provide { std.os.Libc, std.sys.Fs.Empty, std.sys.Process.Test, std.sys.Signals.Test, std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(Vec.filled<u8>(IMPORT_LIMIT + 1, 65))
+        assert (try exec_raw([])).is_err()
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}
+
+test "the worker receives fixed limits and an isolated environment" {
+    assert (try command(std.path.OsPath.from_str("worker"), "/private")).is_err()
+    if std.os.target() is .Linux {
+        let cmd = command(std.path.OsPath.from_str("/trusted/worker"), "/private")?
+        assert cmd.program == "/usr/bin/prlimit"
+        assert cmd.args == ["--cpu=8", "--as=1073741824", "--core=0", "--fsize=33554432", "--", "/trusted/worker", "run", "input.image"]
+        assert cmd.cwd == "/private"
+        assert cmd.env == .Some(["TMPDIR=/private"])
+        assert cmd.timeout_ns == 12_000_000_000
+        assert (try command(std.path.OsPath.from_bytes(b"/worker\xff"), "/private")).is_err()
+        assert command(std.path.OsPath.from_str("/worker�"), "/private")?.args[5] == "/worker�"
+    }
+}
+
+priv fn interrupt(signal: Option<std.sys.Signal>) needs { std.sys.Process, std.sys.Signals, std.sys.Signals.TestControl, std.sys.Fs }
+    fails { std.sys.IoError } {
+    let watch = std.sys.Signals.open([.Int, .Term])?
+    defer watch.close() ?? ()
+    let cmd = std.sys.command("/usr/bin/sleep")
+    cmd.args = ["2"]
+    cmd.timeout_ns = 100_000_000
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+        stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true
+    })?
+    let pid = child.pid()
+    if signal is .Some(sig) { std.sys.Signals.Test.inject(sig) }
+    let result = try supervise(move child, watch)
+    match signal {
+        .Some(.Int) => assert result is .Err(std.sys.IoError { path: "cancelled", .. })
+        .Some(_) => assert result is .Err(std.sys.IoError { path: "revoked", .. })
+        .None => assert result is .Err(std.sys.IoError { kind: .TimedOut, .. })
+    }
+    assert !std.sys.Fs.exists("/proc/$pid")?
+}
+
+test "cancel, revoke and timeout each reap a running child" {
+    provide { std.sys.SystemProcess, std.sys.SystemFs, std.sys.Signals.Test } {
+        if std.os.target() is .Linux {
+            interrupt(.Some(.Int))?
+            interrupt(.Some(.Term))?
+            interrupt(.None)?
+        }
+        assert std.sys.Signals.Test.open_count() == 0
+    }
+}

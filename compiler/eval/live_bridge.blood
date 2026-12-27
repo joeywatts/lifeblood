@@ -8,11 +8,12 @@ pub struct LiveChange {
 }
 
 @derive(Eq, Copy)
-pub enum LiveAction { Tree, Inspect, Rewrite, Parse, Install, Bind, Rename, Lookup, TryLookup, Reference }
+pub enum LiveAction { Tree, Inspect, Rewrite, Parse, Install, Bind, Rename, Lookup, TryLookup, Reference, Native }
 
 @derive(Eq)
 pub struct LiveRequest {
     pub action: LiveAction = .Tree
+    pub args: LiveArgs = LiveArgs {}
     pub signature: str = ""
     pub family: u64
     pub term: str
@@ -20,7 +21,7 @@ pub struct LiveRequest {
     pub changes: Vec<LiveChange>
 }
 
-priv enum LiveHook { Tree(u64), Reflect, Resolve }
+priv enum LiveHook { Tree(u64), Reflect, Resolve, Native }
 
 priv struct LiveBridge {
     priv calls: Vec<Option<LiveHook>> = []
@@ -35,9 +36,14 @@ pub fn LiveProgram.enable_requests(mut p: LiveProgram, known: Vec<LiveRequest>) 
     p.bridge.known = known.clone()
     p.bridge.calls = Vec.filled(p.module.functions.len(), Option<LiveHook>.None)
     for n in p.module.names {
-        let hook = if n.name == "app:live.lbResolve" { LiveHook.Resolve } else if n.name == "app:live.lbReflect" { LiveHook.Reflect } else {
-            let suffix = std.text.strip_prefix(n.name, "app:live.lbDemand") ?? continue
-            LiveHook.Tree(std.num.parse_u64(suffix) ?? continue)
+        let hook = match n.name {
+            "app:live.lbNative" => LiveHook.Native
+            "app:live.lbResolve" => LiveHook.Resolve
+            "app:live.lbReflect" => LiveHook.Reflect
+            _ => {
+                let suffix = std.text.strip_prefix(n.name, "app:live.lbDemand") ?? continue
+                LiveHook.Tree(std.num.parse_u64(suffix) ?? continue)
+            }
         }
         if n.def.to_u64() >= p.callees.len() { continue }
         if p.callees[n.def.to_u64()] is .Some(i) { p.bridge.calls[i.to_u64()] = .Some(hook) }
@@ -47,9 +53,11 @@ pub fn LiveProgram.enable_requests(mut p: LiveProgram, known: Vec<LiveRequest>) 
 priv fn live_request_index(mut b: LiveBridge, m: compiler.BirModule, h: Heap, func: u32, vals: Vec<Val>) -> u64 fails { Gap } {
     let hook = b.calls[func.to_u64()] ?? fail Gap { what: "unregistered live call" }
     let params = m.functions[func.to_u64()].function.params
-    if vals.len() != 3 || params.len() != 3 { fail Gap { what: "bad live call" } }
+    let arity = if hook is .Native { 2u64 } else { 3u64 }
+    if vals.len() != arity || params.len() != arity { fail Gap { what: "bad live call" } }
     let count = 0u64
     let (action, family, term, rewrite) = match hook {
+        .Native => return live_native_request(mut b, h, vals)?
         .Resolve => {
             let .Str { s: name, .. } = vals[0] else { fail Gap { what: "expected lookup name" } }
             let .Str { s: signature, .. } = vals[1] else { fail Gap { what: "expected function type" } }
@@ -220,4 +228,35 @@ pub fn LiveResult.check_replacement(y: LiveResult, p: LiveProgram, name: str) fa
             if r is .Closure { parent, .. } && parent == sym { fail Gap { what: "cannot replace lifted code in $name" } }
         }
     }
+}
+
+/// Fixed-size payload copied across the VM boundary. The host defines
+/// the meaning and permitted range of each field for each operation.
+@derive(Eq, Copy)
+pub struct LiveArgs {
+    pub a: u64 = 0
+    pub b: u64 = 0
+    pub c: u64 = 0
+    pub d: u64 = 0
+}
+
+priv fn live_native_request(mut b: LiveBridge, h: Heap, vals: Vec<Val>) -> u64 fails { Gap } {
+    let .Str { s, .. } = vals[0] else { fail Gap { what: "expected native operation" } }
+    if s.len() == 0 || s.len() > 256 { fail Gap { what: "invalid native operation" } }
+    let .Record { fields } = heap_try_get(h, heap_id(vals[1])?)? else { fail Gap { what: "expected native arguments" } }
+    if fields.len() != 4 { fail Gap { what: "bad native arguments" } }
+    let args = LiveArgs { a: eval_bits(fields[0])?, b: eval_bits(fields[1])?, c: eval_bits(fields[2])?, d: eval_bits(fields[3])? }
+    // Effects are always ordered, including identical consecutive calls.
+    b.pending = .Some(LiveRequest { action: .Native, args, term: s.clone(), family: 0, changes: [], rewrite: false })
+    0
+}
+
+/// Continue the same program without updating its compiler answers.
+pub fn LiveProgram.resume_native(mut p: LiveProgram, move yielded: LiveResult, answer: u64) fails { Gap } {
+    let request = yielded.request ?? fail Gap { what: "expected native request" }
+    if !(request.action is .Native) || p.bridge.pending != yielded.request { fail Gap { what: "wrong native answer" } }
+    let saved = yielded.suspended.pop() ?? fail Gap { what: "consumed continuation" }
+    eval_put(mut saved.run.f, saved.run.slot, .Bits(answer))
+    p.bridge.pending = .None
+    p.resume.push(move saved)
 }

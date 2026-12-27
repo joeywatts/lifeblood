@@ -50,15 +50,15 @@ require("node:http").createServer((req, res) => {
 
 ## Measurements
 
-Five fresh headless Chromium 156.0.8078.79 processes on Linux x86-64, AMD EPYC 9V74, four CPU equivalents and 16 GiB shared with other builds. Blood 0.0.23 (#304e45c1), Clang and LLD 19.1.7, release defaults. The measured compiler sources were M13 (76556ab2) with these probes in a reduced workspace containing std, compiler, verify, binfmt, diff and blood_core. All three modules had zero imports. The HTML was 4,430 bytes.
+Five fresh headless Chromium 156.0.8078.79 processes on Linux x86-64, AMD EPYC 9V74, four CPU equivalents and 16 GiB shared with other builds. Blood 0.0.23 (#304e45c1), Clang and LLD 19.1.7, release defaults. The measured compiler sources were M20 (841195a4) with these probes in a reduced workspace containing std, compiler, verify, binfmt, diff, lifeblood and blood_core. All three modules had zero imports. The HTML was 4,430 bytes.
 
 | Module | Raw bytes | gzip bytes | Linear memory bytes | Fetch ms | Instantiate ms | First call ms | Warm µs/call |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| VM brush | 1,697,832 | 554,821 | 1,114,112 | 135.3 | 18.5 | 11.9 | 40.7 |
-| Parse and resolve | 2,385,180 | 813,397 | 1,179,648 | 199.4 | 14.9 | 29.2 | 77.7 |
-| Store forest | 109,761 | 37,747 | 1,114,112 | 60.4 | 4.3 | 11.9 | 72.3 |
+| VM brush | 1,699,436 | 555,417 | 1,114,112 | 49.0 | 43.4 | 6.3 | 32.7 |
+| Parse and resolve | 2,385,180 | 813,397 | 1,179,648 | 108.1 | 13.5 | 20.9 | 48.6 |
+| Store forest | 109,761 | 37,747 | 1,114,112 | 28.5 | 11.6 | 2.3 | 90.4 |
 
-Each latency is the median of five samples. Fetch includes reading the uncompressed loopback response into an ArrayBuffer with caching disabled. Instantiate includes Wasm compilation. The first invocation can still compile code lazily. Each warm sample averages the next 1,000 calls including JS checks and any input allocation, copy and free. The VM warm means ranged from 12.8 to 69.9 µs. Its loopback fetch ranged from 48.0 to 201.2 ms. These timings exclude canvas rendering and storage. Network and mobile performance remain open.
+Each latency is the median of five samples. Fetch includes reading the uncompressed loopback response into an ArrayBuffer with caching disabled. Instantiate includes Wasm compilation. The first invocation can still compile code lazily. Each warm sample averages the next 1,000 calls including JS checks and any input allocation, copy and free. The VM warm means ranged from 23.1 to 47.9 µs. Its loopback fetch ranged from 38.3 to 63.9 ms. These timings exclude canvas rendering and storage. Network and mobile performance remain open.
 
 Memory is the exported Wasm buffer capacity immediately after instantiation. It stayed unchanged through each timed loop. This excludes JavaScript, generated machine code, browser overhead and GPU memory. Neither live heap occupancy nor total process residency can be inferred from these capacities.
 

@@ -245,3 +245,7 @@ Go for fixed trusted publications. Defer local Blood editing until a browser ses
 ## M26
 
 [Evolution](evolution.md) kept the counter at 3 through a +1 to +10 edit. The next call produced 13. Rejecting an incompatible revision left the working body callable at 23. Migrating to a step of 5 and restoring produced 28.
+
+## M27
+
+[Reactive functions](reactive.md) tracked conditional field and nested view reads, invalidated on helper edits and used zero VM steps on a cache hit. Cycle recovery and drawing denial passed.

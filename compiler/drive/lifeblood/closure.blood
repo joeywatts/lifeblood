@@ -10,7 +10,7 @@ pub enum LiveCapture {
 /// Require the exact built-in types, parameter conventions and native
 /// service row. Use the same parsed contract as handle dispatch. Only the
 /// checked declaration's own identifier can enter generated Blood.
-priv fn closure_target(image: LiveImage, name: str) -> CallContract fails { blood.eval.Gap } {
+priv fn binding_target(image: LiveImage, name: str) -> CallContract fails { blood.eval.Gap } {
     if !blood.derive_out_ident_ok(name) { fail live_error("invalid closure target") }
     for v in image.values {
         if v.before == name { fail live_error("shadowed closure target") }
@@ -18,18 +18,24 @@ priv fn closure_target(image: LiveImage, name: str) -> CallContract fails { bloo
     for item in image.functions {
         if item.before != name || !item.after.starts_with("fn ") { continue }
         let proofs = TypeProofs {}
-        if call_contract(item, image.ops, mut proofs)? is .Some(c) &&
-            c.params == ", arg0: u64, arg1: u64" && c.result == "u64" && c.rows == " needs { LiveHost }" {
-            return c.clone()
-        }
-        fail live_error("expected (u64, u64) -> u64 needs { LiveHost }")
+        return call_contract(item, image.ops, mut proofs)? ?? fail live_error("unsupported closure target")
     }
     fail live_error("unknown closure target")
+}
+
+priv fn closure_target(image: LiveImage, name: str) -> CallContract fails { blood.eval.Gap } {
+    let c = binding_target(image, name)?
+    if c.params != ", arg0: u64, arg1: u64" || c.result != "u64" || c.rows != " needs { LiveHost }" {
+        fail live_error("expected (u64, u64) -> u64 needs { LiveHost }")
+    }
+    move c
 }
 
 priv fn check_closures(image: LiveImage, objects: lifeblood.Graph, extra: Option<str> = .None) fails { blood.eval.Gap } {
     let closures = objects.closures(extra) ?? fail live_error("invalid captured environment")
     for c in closures { let _ = closure_target(image, c.target)? }
+    let bindings = objects.bindings(extra) ?? fail live_error("invalid typed environment")
+    for b in bindings { let _ = check_binding(image, b)? }
 }
 
 pub fn LiveSession.capture(mut s: LiveSession, id: str, target: str, capture: LiveCapture) fails { LiveFault } {

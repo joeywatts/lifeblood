@@ -1,0 +1,63 @@
+namespace blood.drive
+
+test "typed environments preserve projected records and reject incompatible targets" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess, DeniedLiveHost } {
+        let s = LiveSession.create()?
+        defer s.close()
+        let source = "fn label(on: bool, name: str, n: u64, fallback: str) -> str { if on && n > 0 { name.clone() } else { fallback.clone() } }"
+        assert s.submit("label", source).outcome is .Defined(_)
+        assert s.submit("show", "fn visible(on: bool, n: u64) -> bool { on && n > 0 }").outcome is .Defined(_)
+        s.objects.insert(lifeblood.Object { id: "layer", schema: "layer", fields: [
+            lifeblood.Field { name: "enabled", value: .Flag(true) },
+            lifeblood.Field { name: "title", value: .Text("mist") }
+        ] })?
+        let flag = lifeblood.Capture { object: "layer", field: "enabled" }
+        let name = lifeblood.Capture { object: "layer", field: "title" }
+        assert (try s.bind_function("a", "label", [name.clone()])).is_err()
+        assert (try s.bind_function("a", "label", [flag.clone()], .Some(0))).is_err()
+        s.bind_function("a", "label", [flag.clone(), name.clone()], .Some(1))?
+        s.bind_function("b", "visible", [flag.clone()], .Some(0))?
+        for id in ["a", "b"] { s.objects.bind(id, id)? }
+        let saved = s.snapshot()?
+        let t = LiveSession.create()?
+        defer t.close()
+        assert t.restore("good", saved).outcome is .Restored
+        assert t.restore("result", saved.replace("-> bool", "-> u64")).outcome is .Error { kind: .Image, .. }
+        assert t.restore("effect", saved.replace("-> bool", "-> bool needs { LiveHost }")).outcome is .Error { kind: .Image, .. }
+        assert t.restore("param", saved.replace("fallback: str", "fallback: bool")).outcome is .Error { kind: .Image, .. }
+        assert (try t.call_function("a", [.Flag(true), .Text("bad")])).is_err()
+        assert t.snapshot()? == saved
+        assert t.call_function("a", [.Number(1), .Text("none")])? == .Text("mist")
+        assert t.call_function("b", [.Number(0)])? == .Flag(false)
+        let fallback = "rain\n\"quoted\""
+        assert t.call_function("a", [.Number(1), .Text(fallback.clone())])? == .Text(fallback.clone())
+        assert t.objects.read("layer", "title") == .Some(.Text(fallback.clone()))
+    }
+}
+
+test "typed native closure resumes twice and rebinds its provider after restore" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        defer s.close()
+        let source = "fn advance(n: u64, op: str, by: u64) -> u64 needs { LiveHost } { let x = LiveHost.call(op, LiveArgs { a: n, b: by, c: 0, d: 0 }); LiveHost.call(op, LiveArgs { a: x, b: by, c: 0, d: 0 }) }"
+        assert s.submit("fn", source).outcome is .Defined(_)
+        s.objects.insert(lifeblood.Object { id: "env", schema: "counter", fields: [
+            lifeblood.Field { name: "n", value: .Number(1) },
+            lifeblood.Field { name: "op", value: .Text("advance") }
+        ] })?
+        s.bind_function("next", "advance", [
+            lifeblood.Capture { object: "env", field: "n" },
+            lifeblood.Capture { object: "env", field: "op" }
+        ], .Some(0))?
+        s.objects.bind("next", "next")?
+        provide { LiveHost.Offset(1) } { assert s.call_function("next", [.Number(2)])? == .Number(7) }
+        let saved = s.snapshot()?
+        let t = LiveSession.create()?
+        defer t.close()
+        assert t.restore("saved", saved).outcome is .Restored
+        provide { DeniedLiveHost } { assert (try t.call_function("next", [.Number(1)])).is_err() }
+        assert t.snapshot()? == saved
+        provide { LiveHost.Offset(0) } { assert t.call_function("next", [.Number(1)])? == .Number(9) }
+        assert t.objects.read("env", "n") == .Some(.Number(9))
+    }
+}

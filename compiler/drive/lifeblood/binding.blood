@@ -1,0 +1,103 @@
+namespace blood.drive
+
+priv fn binding_kind(ty: str) -> lifeblood.Kind fails { blood.eval.Gap } {
+    match ty {
+        "u64" => .Number
+        "bool" => .Flag
+        "str" => .Text
+        _ => fail live_error("unsupported binding type or parameter mode")
+    }
+}
+
+priv fn binding_contract(c: CallContract) -> lifeblood.Contract fails { blood.eval.Gap } {
+    let native = c.rows == " needs { LiveHost }"
+    if !native && c.rows != "" { fail live_error("unsupported binding effects") }
+    let params: Vec<lifeblood.Kind> = []
+    for ty in c.parameter_types { params.push(binding_kind(ty)?) }
+    lifeblood.Contract { params, result: binding_kind(c.result)?, native }
+}
+
+priv fn check_binding(image: LiveImage, b: lifeblood.Binding) -> CallContract fails { blood.eval.Gap } {
+    let target = binding_target(image, b.target)?
+    if binding_contract(target)? != b.contract { fail live_error("changed binding contract") }
+    move target
+}
+
+priv fn bind_function(image: LiveImage, mut objects: lifeblood.Graph, id: str, target: str,
+    captures: Vec<lifeblood.Capture>, writeback: Option<u64> = .None) fails { blood.eval.Gap } {
+    let contract = binding_contract(binding_target(image, target)?)?
+    let b = lifeblood.Binding { target: target.clone(), captures: captures.clone(), contract, writeback }
+    objects.insert_binding(id, b) ?? fail live_error("invalid binding identity, captures or writeback")
+}
+
+/// Bind the leading parameters of a checked declaration to graph fields.
+/// Writeback names a zero-based capture that receives each successful result.
+pub fn LiveSession.bind_function(mut s: LiveSession, id: str, target: str,
+    captures: Vec<lifeblood.Capture>, writeback: Option<u64> = .None) fails { LiveFault } {
+    if s.dir == "" { fail LiveFault { message: "closed session" } }
+    try { bind_function(s.image, mut s.objects, id, target, captures, writeback)? } catch {
+        blood.eval.Gap { what } => fail LiveFault { message: what.clone() }
+    }
+}
+
+/// Only the checked declaration supplies source. All input values travel
+/// separately through VM parameters, including strings containing Blood.
+priv fn prepare_function(mut s: LiveSession, b: lifeblood.Binding, mut stats: LiveMetrics) -> blood.eval.LiveProgram
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
+    let c = check_binding(s.image, b)?
+    let draft = s.image.clone()
+    let params = if c.params == "" { "" } else { c.params[2..c.params.len()].clone() }
+    let call = "${c.name}(${c.args})"
+    if b.contract.native { call = "provide { LiveNative } { $call }" }
+    draft.scratch = "fn cell($params) -> ${c.result} { $call }"
+    let p = live_prepare(mut s, draft, mut stats)?
+    if b.contract.native { p.enable_requests([]) }
+    move p
+}
+
+priv fn execute_function(mut p: blood.eval.LiveProgram, b: lifeblood.Binding, inputs: Vec<lifeblood.Value>, mut stats: LiveMetrics)
+    -> lifeblood.Value needs { LiveHost } fails { blood.eval.Gap, blood.eval.Trap } {
+    stats.issue = .Evaluation
+    let args = inputs.clone()
+    loop {
+        let (value, words, steps) = blood.eval.live_value(mut p, false, false, [], [], false, true, .None, args)?
+        stats.steps += steps
+        stats.words += words
+        let .Some(request) = value.request else {
+            let result = value.scalar ?? fail live_error("missing binding result")
+            if result.kind() != b.contract.result { fail live_error("binding result type mismatch") }
+            return result
+        }
+        if !b.contract.native || !(request.action is .Native) { fail live_error("unauthorized binding request") }
+        let answer = try { LiveHost.call(request.term, request.args)? } catch {
+            LiveFault { message } => fail live_error(message)
+        }
+        p.resume_native(move value, answer)?
+        stats.resumes += 1
+        args = []
+    }
+}
+
+priv fn call_function(mut s: LiveSession, id: str, args: Vec<lifeblood.Value>, mut stats: LiveMetrics) -> lifeblood.Value
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } fails { blood.eval.Gap, blood.eval.Trap } {
+    let b = s.objects.binding(id) ?? fail live_error("invalid binding")
+    let inputs = s.objects.inputs(b, args) ?? fail live_error("invalid binding arguments")
+    let p = prepare_function(mut s, b, mut stats)?
+    let result = execute_function(mut p, b, inputs, mut stats)?
+    if b.writeback is .Some(i) {
+        let c = b.captures[i]
+        s.objects.set(c.object, c.field, result) ?? fail live_error("invalid writeback")
+    }
+    move result
+}
+
+/// The host grant lasts for this call. Restore never runs a bound function.
+pub fn LiveSession.call_function(mut s: LiveSession, id: str, args: Vec<lifeblood.Value>) -> lifeblood.Value
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } fails { LiveFault } {
+    if s.dir == "" { fail LiveFault { message: "closed session" } }
+    let stats = LiveMetrics {}
+    try { call_function(mut s, id, args, mut stats)? } catch {
+        blood.eval.Gap { what } => fail LiveFault { message: what.clone() }
+        blood.eval.Trap { detail, .. } => fail LiveFault { message: detail.clone() }
+    }
+}

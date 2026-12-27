@@ -1,0 +1,45 @@
+namespace lifeblood
+
+test "typed bindings follow shared fields across restore and import" {
+    let g = Graph.new()
+    g.insert(Object { id: "state", schema: "layer", fields: [
+        Field { name: "visible", value: .Flag(true) },
+        Field { name: "title", value: .Text("fog") }
+    ] })?
+    let b = Binding { target: "label", captures: [
+        Capture { object: "state", field: "visible" },
+        Capture { object: "state", field: "title" }
+    ], contract: Contract { params: [.Flag, .Text, .Number], result: .Text }, writeback: .Some(1) }
+    for id in ["a", "b"] {
+        g.insert_binding(id, b)?
+        g.bind(id, id)?
+    }
+    let copy = Graph.decode(g.encode()?)?
+    let a = copy.binding("a")?
+    assert copy.bindings()?.len() == 2
+    copy.set(a.captures[1].object, "title", .Text("cloud"))?
+    let inputs = copy.inputs(copy.binding("b")?, [.Number(4)])?
+    assert inputs == [.Flag(true), .Text("cloud"), .Number(4)]
+    assert (try copy.inputs(a, [.Flag(false)])).is_err()
+    assert (try copy.inputs(a, [])).is_err()
+    let imported = copy.with_fragment(copy.fragment("a")?, "c/")?
+    assert imported.binding("c/a")?.captures[1].object == "c/state"
+    copy.push("a", .Ref("state"))?
+    assert (try copy.bindings()).is_err()
+}
+
+test "invalid captures and writebacks leave no binding" {
+    let g = Graph.new()
+    g.insert(Object { id: "state", schema: "count", fields: [Field { name: "n", value: .Number(0) }] })?
+    let b = Binding { target: "even", captures: [Capture { object: "state", field: "n" }],
+        contract: Contract { params: [.Number], result: .Flag }, writeback: .Some(0) }
+    assert (try g.insert_binding("a", b)).is_err()
+    b.writeback = .Some(1)
+    assert (try g.insert_binding("a", b)).is_err()
+    b.writeback = .None
+    b.contract.params = [.Text]
+    assert (try g.insert_binding("a", b)).is_err()
+    b.contract.params = []
+    assert (try g.insert_binding("a", b)).is_err()
+    assert g.get("a") is .None
+}

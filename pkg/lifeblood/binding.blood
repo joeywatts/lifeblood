@@ -1,0 +1,97 @@
+namespace lifeblood
+
+/// A projection from an image-owned record. Repeated objects share identity.
+@derive(Eq)
+pub struct Capture { pub object: str, pub field: str }
+
+/// Captures occupy the first parameter positions. Native is a requirement,
+/// never a provider grant.
+@derive(std.Json, Eq)
+pub struct Contract {
+    pub params: Vec<Kind>
+    pub result: Kind
+    pub native: bool = false
+}
+
+pub struct Binding {
+    pub target: str
+    pub captures: Vec<Capture>
+    pub contract: Contract
+    pub writeback: Option<u64> = .None
+}
+
+priv const BINDING_SCHEMA: str = "lifeblood.binding"
+
+/// Keep every identity in an ordinary edge so graph imports can rename it.
+@derive(std.Json)
+priv struct Descriptor {
+    priv fields: Vec<str>
+    priv contract: Contract
+    priv writeback: Option<u64>
+}
+
+priv fn capture_values(g: Graph, b: Binding) -> Vec<Value> fails { Error } {
+    if b.target == "" || b.captures.len() > b.contract.params.len() || b.contract.result is .Ref ||
+        b.contract.params.contains(.Ref) { fail .Incompatible }
+    if b.writeback is .Some(i) && (i >= b.captures.len() || b.contract.params[i] != b.contract.result) { fail .Incompatible }
+    let values: Vec<Value> = []
+    for i in 0..b.captures.len() {
+        let c = b.captures[i]
+        let index = object_index(g, c.object) ?? fail .Missing
+        let schema = g.objects[index].schema
+        if schema == BINDING_SCHEMA || schema == CLOSURE_SCHEMA || schema.starts_with(VALUE_PREFIX) { fail .Incompatible }
+        let value = g.read(c.object, c.field) ?? fail .Missing
+        if value.kind() != b.contract.params[i] { fail .Incompatible }
+        values.push(move value)
+    }
+    move values
+}
+
+pub fn Graph.insert_binding(mut g: Graph, id: str, b: Binding) fails { Error } {
+    let _ = capture_values(g, b)?
+    let descriptor = Descriptor { fields: [c.field.clone() for c in b.captures], contract: b.contract.clone(), writeback: b.writeback }
+    let edges: Vec<Value> = [.Ref(c.object.clone()) for c in b.captures]
+    g.insert(Object { id: id.clone(), schema: BINDING_SCHEMA, fields: [
+        Field { name: "target", value: .Text(b.target.clone()) },
+        Field { name: "descriptor", value: .Text(std.json.encode(descriptor)) }
+    ], element: .Some(.Ref), items: edges })?
+}
+
+pub fn Graph.binding(g: Graph, id: str) -> Binding fails { Error } {
+    let i = object_index(g, id) ?? fail .Missing
+    let obj = g.objects[i]
+    if obj.schema != BINDING_SCHEMA || obj.version != 1 || obj.element != .Some(.Ref) || obj.fields.len() != 2 { fail .Incompatible }
+    let .Some(.Text(target)) = g.read(id, "target") else { fail .Incompatible }
+    let .Some(.Text(text)) = g.read(id, "descriptor") else { fail .Incompatible }
+    let d: Descriptor = std.json.decode(text) ?? fail .Malformed
+    if d.fields.len() != obj.items.len() || std.json.encode(d) != text { fail .Malformed }
+    let captures: Vec<Capture> = []
+    for j in 0..obj.items.len() {
+        let .Ref(object) = obj.items[j] else { fail .Incompatible }
+        captures.push(Capture { object: object.clone(), field: d.fields[j].clone() })
+    }
+    let b = Binding { target: target.clone(), captures, contract: d.contract.clone(), writeback: d.writeback }
+    let _ = capture_values(g, b)?
+    move b
+}
+
+pub fn Graph.bindings(g: Graph, extra: Option<str> = .None) -> Vec<Binding> fails { Error } {
+    let out: Vec<Binding> = []
+    let roots = g.roots()
+    if extra is .Some(id) { roots.push(Root { name: id.clone(), id: id.clone() }) }
+    for obj in reachable_from(g, roots)? {
+        if obj.schema == BINDING_SCHEMA { out.push(g.binding(obj.id)?) }
+    }
+    move out
+}
+
+/// Materialize current values for one invocation, checking before execution.
+pub fn Graph.inputs(g: Graph, b: Binding, args: Vec<Value>) -> Vec<Value> fails { Error } {
+    let values = capture_values(g, b)?
+    if values.len() + args.len() != b.contract.params.len() { fail .Incompatible }
+    for arg in args {
+        if arg.kind() != b.contract.params[values.len()] { fail .Incompatible }
+        values.push(arg.clone())
+    }
+    move values
+}

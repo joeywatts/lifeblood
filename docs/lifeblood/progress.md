@@ -229,3 +229,7 @@ Go for fixed trusted publications. Defer local Blood editing until a browser ses
 ## M22
 
 [Persistent values](values.md) use compiler-derived JSON and structural schema codecs registered by the host. Sixteen isolated package tests, eleven integrated runtime and typed-value tests and strict Kaizen passed. The two-process coastal example restored height 71 and both references observed the same cursor update. Unknown codecs and incompatible checkpoints leave the old entry usable.
+
+## M23
+
+[Typed bindings](bindings.md) project multiple scalar fields from owned objects into actual checked VM parameters. The CLI reporting ABI rejected strings. Linking a library entry and checking the supplied parameter layouts fixed that failure. Seven focused tests passed, including typed text, incompatible contracts, host resumption, restore and denial. Eighteen package tests passed in isolation. This does not yet pass whole arbitrary guest records across the VM boundary.

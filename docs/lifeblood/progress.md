@@ -167,3 +167,9 @@ On Blood 0.0.23 (#304e45c1) with Clang 19, the three existing runtime tests pass
 [Object contract and restart procedure](objects.md). Ran `blood test .`, `blood check .` and `blood lint .` on an isolated copy of pkg/lifeblood. Three package tests passed. A separate harness exercised the host painting round trip and public constructor from a second namespace. The full host save and restore commands exercise the same graph alongside the prepared M13 entry.
 
 The package uses a flat object table with linear lookup and a canonical JSON record. Reference targets are dynamically typed. Unsupported migrations and dangling reachable edges fail. The next case is restoring two callable environments that share one mutable object.
+
+## M16 · Captured environments
+
+[Contract and two-process verification](closures.md). Five isolated package tests passed with `blood test .` on a copy of pkg/lifeblood, followed by `blood check .` and `blood lint .` with zero findings. The runtime case covers edits, denied access, provider replacement, escaping borrows, shared state and rejection of a missing target on restore.
+
+Each call prepares a temporary entry. The supported environment exposes one mutable u64 slot. Next, track dependent reads so updating a brush invalidates a preview without repeating a stroke.

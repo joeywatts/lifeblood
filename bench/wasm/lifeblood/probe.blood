@@ -1,0 +1,28 @@
+namespace lifeblood_probe
+
+/// A fixed published guest. Prepare and execute a fresh VM for each stamp.
+/// Return zero on failure. Successful radii are between 2 and 13 pixels.
+@export("probe_brush")
+pub fn brush(index: u64) -> u64 {
+    let m = compiler.empty_module()
+    m.types = [.Scalar { scalar: .U64 }]
+    m.refs = [.Callee { sym: compiler.symbol_hash(compiler.public_symbol("paint.radius")) }]
+    let ops: Vec<compiler.BirOp> = [
+        .Const { dst: 0, value: .Scalar { scalar: .U64, bits: index % 12 } },
+        .Const { dst: 1, value: .Scalar { scalar: .U64, bits: 2 } },
+        .Binary { dst: 2, operand_ty: 0, op: .IntAddChecked, lhs: 0, rhs: 1 }
+    ]
+    let block = compiler.BirBlock {
+        id: 0, label: "radius", loop_origin: .None, term: .Return { value: 2, origin: .None },
+        insts: [compiler.BirInst { op: op.clone(), origin: .None, body_start: 0, body_len: 0 } for op in ops]
+    }
+    let f = compiler.BirFunction {
+        def: 0, params: [], slots: [], blocks: [move block], reg_types: [0, 0, 0], return_type: 0,
+        budget: .None, overflow: .None, uses_arena: false, always_inline: false,
+        fails: .None, wired: [], needs: [], call_caps: []
+    }
+    m.functions = [compiler.BirFunctionEntry { def: 0, function: move f }]
+    let p = blood.eval.live_program(move m)
+    let (result, _, _) = blood.eval.live_value(mut p, false, false, [], [], false) ?? return 0
+    std.num.parse_u64(result.tree) ?? 0
+}

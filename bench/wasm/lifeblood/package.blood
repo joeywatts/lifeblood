@@ -1,0 +1,8 @@
+Package {
+    name: "lifeblood-probe"
+    src: "."
+    entry: "lifeblood_probe.brush"
+    deps: [Dep { name: "blood", caps: [.Net] }]
+    caps: [.Net]
+    ffi: Ffi { symbols: ["probe_*"] }
+}

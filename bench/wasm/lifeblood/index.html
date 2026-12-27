@@ -1,0 +1,124 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lifeblood · Growing ink</title>
+<style>
+  body { margin: 4vh auto; padding: 0 1rem; max-width: 42rem; font: 1rem/1.5 system-ui; color: #173e45 }
+  canvas { width: 100%; height: auto; background: #faf6ec }
+  button { padding: .6rem 1rem; margin: .5rem .2rem .5rem 0; font: inherit }
+  pre { white-space: pre-wrap }
+</style>
+<h1>Growing ink</h1>
+<p>A published brush grows by one pixel each stamp, starting over every twelve. Add a ring or save a local copy in this browser.</p>
+<canvas width="640" height="320" aria-label="A spiral of ink stamps"></canvas>
+<p><button disabled id="add">Add 12 stamps</button>
+<button disabled id="save">Save local fork</button>
+<button disabled id="open">Open local fork</button></p>
+<output></output>
+<pre></pre>
+<script type="module">
+const $ = selector => document.querySelector(selector)
+const report = $('pre')
+const status = $('output')
+const clock = () => performance.now()
+const metrics = {}
+const measure = location.search === '?measure'
+function check(ok, message) {
+  if (!ok) throw Error(message)
+}
+
+async function load(file, exercise) {
+  const start = clock()
+  const response = await fetch(file + '.wasm', {cache: 'no-store'})
+  check(response.ok, 'Could not load ' + file)
+  const bytes = await response.arrayBuffer()
+  const fetched = clock()
+  const {module, instance} = await WebAssembly.instantiate(bytes, {})
+  const ready = clock()
+  check(WebAssembly.Module.imports(module).length === 0, 'Unexpected host import')
+  const api = instance.exports
+  const initial = api.memory.buffer.byteLength
+  const begin = clock()
+  exercise(api, 0)
+  const first = clock()
+  if (measure) {
+    for (let i = 1; i <= 1000; ++i) exercise(api, i)
+  }
+  metrics[file] = {
+    bytes: bytes.byteLength, fetchMs: fetched - start, instantiateMs: ready - fetched,
+    firstMs: first - begin, warmMeanUs: measure ? clock() - first : undefined,
+    initial, final: api.memory.buffer.byteLength
+  }
+  return api
+}
+
+function call(api, name, bytes) {
+  const ptr = api.blood_alloc(bytes.length, 1) >>> 0
+  check(ptr, 'Allocation failed')
+  try {
+    new Uint8Array(api.memory.buffer, ptr, bytes.length).set(bytes)
+    return api[name](ptr, bytes.length)
+  } finally {
+    api.blood_free(ptr, bytes.length)
+  }
+}
+
+async function run() {
+  const api = await load('brush', (vm, i) => {
+    check(vm.probe_brush(BigInt(i)) === BigInt(i % 12 + 2), 'VM radius mismatch')
+  })
+  const ctx = $('canvas').getContext('2d')
+  let count = 0
+  function draw(n) {
+    ctx.clearRect(0, 0, 640, 320)
+    for (let i = 0; i < n; ++i) {
+      const angle = 2.4 * i
+      const distance = Math.sqrt(i) * 9
+      ctx.beginPath()
+      ctx.arc(320 + 2 * distance * Math.cos(angle), 160 + distance * Math.sin(angle),
+              Number(api.probe_brush(BigInt(i))), 0, 2 * Math.PI)
+      ctx.fillStyle = i % 3 === 0 ? '#e56640' : '#16676e'
+      ctx.fill()
+    }
+    count = n
+    $('#add').disabled = n >= 240
+    status.value = n + ' stamps'
+  }
+  draw(48)
+  $('#add').onclick = () => draw(count + 12)
+  const key = 'lifeblood.growing-ink.v1'
+  $('#save').disabled = $('#open').disabled = false
+  $('#save').onclick = () => {
+    try {
+      localStorage.setItem(key, String(count))
+      status.value = 'Saved ' + count + ' stamps'
+    } catch { status.value = 'Local storage unavailable' }
+  }
+  $('#open').onclick = () => {
+    try {
+      const n = Number(localStorage.getItem(key))
+      check(Number.isInteger(n) && n >= 48 && n <= 240 && n % 12 === 0, 'Invalid fork')
+      draw(n)
+    } catch { status.value = 'No readable local fork' }
+  }
+  if (!measure) return
+  const encoder = new TextEncoder()
+  const input = encoder.encode('fn main() -> u64 { 42 }')
+  const invalid = encoder.encode('fn main(')
+  const resolver = await load('probe', compiler => {
+    check(call(compiler, 'probe_resolve', input) === 1n, 'Resolver mismatch')
+  })
+  check(call(resolver, 'probe_resolve', invalid) === 999999n, 'Invalid source accepted')
+  const page = new Uint8Array(4096)
+  await load('store', (store, i) => {
+    page[0] = i
+    check(call(store, 'probe_store', page) === 4096n, 'Store round trip failed')
+  })
+  report.textContent = JSON.stringify(metrics, null, 2)
+  report.dataset.result = 'pass'
+}
+run().catch(error => {
+  report.textContent = String(error)
+  report.dataset.result = 'fail'
+})
+</script>

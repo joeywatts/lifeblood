@@ -1,0 +1,8 @@
+Package {
+    name: "store-probe"
+    src: "."
+    entry: "store_probe.store"
+    deps: [Dep { name: "blood", caps: [.Net] }]
+    caps: [.Net]
+    ffi: Ffi { symbols: ["probe_*"] }
+}

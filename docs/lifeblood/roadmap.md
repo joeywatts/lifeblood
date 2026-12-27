@@ -24,7 +24,7 @@ Keep Lifeblood usable by any Blood host. BFM owns Markdown, document layout, edi
 | M18 · Object inspection | Enumerate fields, references, captures and behavior with cycle detection and bounded traversal. Validate edits before publication. | Inspect the active brush, change its state and navigate to its definition. |
 | M19 · Portable image fragments | Export a root with reachable data, code, types and service requirements. Import into a second image with explicit conflict handling and independent state. | Copy a used brush into a blank document without copying the painting or its permissions. |
 | M20 · Untrusted execution | Enforce host authorization, revocation, isolation, cancellation and CPU, memory and import limits. Test hostile inputs and denied services. | View unfamiliar documents statically and opt into restricted execution. |
-| M21 · Browser feasibility | Measure compiler, VM and store portability, load size, memory and latency on an actual browser. Record a go/no-go decision for local editing and viewing separately. | Open a published example, interact and save a fork where supported. |
+| [M21 · Browser feasibility](browser.md) | Measure compiler, VM and store portability, load size, memory and latency on an actual browser. Record a go/no-go decision for local editing and viewing separately. | Open a published example, interact and save a fork where supported. |
 
 The first native paint demo can use named handles and explicit redraw at M15. M16–M18 complete the proposed local authoring experience. Start authorization checks with the first host service. Keep execution limited to trusted local inputs until M20 has evidence for a stronger claim. Browser delivery, collaboration and AI assistance are outside the initial release.
 

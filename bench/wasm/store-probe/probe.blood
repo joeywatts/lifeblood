@@ -1,0 +1,16 @@
+namespace store_probe
+
+/// Stage a document, reopen its bytes in a fresh forest and reject a damaged copy.
+@export("probe_store")
+pub fn store(data: [u8]) -> u64 {
+    let writer = blood.store_v2.Forest.new()
+    let address = writer.stage([b for b in data])
+    let reader = blood.store_v2.Forest.new()
+    let copy = writer.bytes(address) ?? return 0
+    let bad: Vec<u8> = [b for b in copy]
+    bad.push(0)
+    if (try reader.admit(address, move bad)).is_ok() { return 0 }
+    reader.admit(address, [b for b in copy]) ?? return 0
+    let restored = reader.bytes(address) ?? return 0
+    if restored == data { restored.len() } else { 0 }
+}

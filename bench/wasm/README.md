@@ -1,5 +1,7 @@
 # wasm
 
+See the [Lifeblood browser study](../../docs/lifeblood/browser.md) for the interactive VM example, compiler and store probes, and Chromium measurements.
+
 Six real workloads, one ABI, both halves compiled for freestanding `wasm32-unknown-unknown`, run in
 both JS engines on this machine (Bun 1.4.4 / JSC and Node 26.14.0 / V8). Blood runs with zero
 `unsafe`, zero host imports, and compiler overflow traps enabled by default (except inside explicit `@overflow(wrap)` helpers); Rust runs as a production user

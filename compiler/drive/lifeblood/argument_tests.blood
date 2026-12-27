@@ -1,0 +1,17 @@
+namespace blood.drive
+
+test "dynamic scalar parameters use the checked VM layout" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        defer s.close()
+        let stats = LiveMetrics {}
+        let draft = LiveImage { scratch: "fn cell(n: u64, b: bool, text: str) -> str { if b && n == 3 { text.clone() } else { \"no\" } }" }
+        let p = live_prepare(mut s, draft, mut stats)?
+        let args: Vec<lifeblood.Value> = [.Number(3), .Flag(true), .Text("rain\nfall")]
+        let (v, _, _) = blood.eval.live_value(mut p, false, false, [], [], false, true, .None, args)?
+        assert v.scalar == .Some(.Text("rain\nfall"))
+        args[0] = .Flag(false)
+        let rejected = try { let _ = blood.eval.live_value(mut p, false, false, [], [], false, true, .None, args)?; false } catch { blood.eval.Gap { .. } => true, blood.eval.Trap { .. } => false }
+        assert rejected
+    }
+}

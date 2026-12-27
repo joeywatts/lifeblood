@@ -1,0 +1,86 @@
+namespace lifeblood
+
+/// Event numbers increase across the whole mount, including after restore.
+/// Only the last successful scalar value lives in the document.
+pub struct Resources {
+    priv last: u64 = 0
+    priv slots: Vec<ResourceSlot> = []
+}
+
+@derive(Eq)
+pub enum Resources.State { Pending, Ready, Failed(str), Cancelled }
+
+priv struct ResourceSlot {
+    priv destination: Capture
+    priv event: u64
+    priv reads: ViewReads
+    priv state: Resources.State = .Pending
+}
+
+pub fn Resources.new() -> Resources { Resources {} }
+
+/// Retire outstanding work on image publication without recycling event IDs.
+pub fn Resources.clear(mut r: Resources) { r.slots = [] }
+
+pub fn Resources.state(r: Resources, event: u64) -> Option<Resources.State> {
+    for slot in r.slots {
+        if slot.event == event { return .Some(slot.state.clone()) }
+    }
+    .None
+}
+
+/// Claim before invoking the action. Even a failed dispatch consumes its ID.
+/// One outstanding request per destination, latest accepted request wins.
+pub fn Resources.begin(mut r: Resources, g: Graph, event: u64, action: str, destination: Capture) fails { Error } {
+    if event <= r.last { fail .Duplicate }
+    let b = g.binding(action)?
+    if !b.contract.native || b.writeback is .Some || b.contract.result != .Number { fail .Incompatible }
+    let _ = g.inputs(b, [.Number(event)])?
+    let reads = ViewReads.new()
+    for c in b.captures {
+        let _ = reads.field(g, c.object, c.field) ?? fail .Missing
+    }
+    let value = reads.field(g, destination.object, destination.field) ?? fail .Missing
+    let i = object_index(g, destination.object) ?? fail .Missing
+    if !(value is .Number(_)) || g.objects[i].schema.starts_with(VALUE_PREFIX) { fail .Incompatible }
+    r.last = event
+    let next = ResourceSlot { event, destination: destination.clone(), reads }
+    for j in 0..r.slots.len() {
+        if r.slots[j].destination == destination {
+            r.slots[j] = move next
+            return
+        }
+    }
+    r.slots.push(move next)
+}
+
+priv fn Resources.pending(r: Resources, event: u64) -> Option<u64> {
+    for i in 0..r.slots.len() {
+        if r.slots[i].event == event && r.slots[i].state is .Pending { return .Some(i) }
+    }
+    .None
+}
+
+/// Logical cancellation. The transport may still deliver a late reply.
+pub fn Resources.cancel(mut r: Resources, event: u64) -> bool {
+    let i = r.pending(event) ?? return false
+    r.slots[i].state = .Cancelled
+    true
+}
+
+/// Consume at most one reply. Changed inputs or a manual destination edit
+/// invalidate it. Failures preserve the previous successful value.
+pub fn Resources.complete(mut r: Resources, mut g: Graph, event: u64, reply: Result<u64, str>) -> bool {
+    let i = r.pending(event) ?? return false
+    r.slots[i].state = .Cancelled
+    if !r.slots[i].reads.current(g) { return false }
+    match reply {
+        .Ok(n) => {
+            let dest = r.slots[i].destination
+            g.set(dest.object, dest.field, .Number(n)) ?? return false
+            r.slots[i].state = .Ready
+        }
+        .Err(reason) => r.slots[i].state = .Failed(reason.clone())
+    }
+    true
+}

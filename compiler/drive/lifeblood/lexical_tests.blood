@@ -1,0 +1,112 @@
+namespace blood.drive
+
+test "resolved free scalars share cells and lexical shadowing survives restore" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess, DeniedLiveHost } {
+        let s = LiveSession.create()?
+        defer s.close()
+        assert s.submit("seed", "let total = 2 * 3").outcome is .Number(6)
+        assert s.submit("flag", "let active = true").outcome is .Flag(true)
+        assert s.submit("shadow", "let delta = 99").outcome is .Number(99)
+        assert s.submit("add", "let advance = { delta: u64 => total = if active { total + delta } else { total } }").outcome is .Defined(_)
+        assert s.submit("read", "let current = { => total }").outcome is .Defined(_)
+        assert s.submit("local", "let local = { delta: u64 => let total = delta; total + 1 }").outcome is .Defined(_)
+        let advance = s.objects.binding("advance")?
+        let current = s.objects.binding("current")?
+        assert advance.captures.len() == 2
+        assert current.captures.len() == 1 && current.captures[0] == advance.captures[0]
+        assert s.objects.binding("local")?.captures.is_empty()
+        assert s.submit("step", "advance(4)").outcome is .Number(10)
+        assert s.submit("visible", "total").outcome is .Number(10)
+        assert s.submit("new", "let total = 100").outcome is .Number(100)
+        assert s.submit("newer", "let newer = { => total }").outcome is .Defined(_)
+        let data = s.snapshot()?
+        s.close()
+        let t = LiveSession.create()?
+        defer t.close()
+        assert t.restore("data", data).outcome is .Restored
+        assert t.snapshot()? == data
+        assert t.call_function("advance", [.Number(2)])? == .Number(12)
+        assert t.submit("read", "current()").outcome is .Number(12)
+        assert t.submit("local", "local(3)").outcome is .Number(4)
+        assert t.submit("other", "newer()").outcome is .Number(100)
+    }
+}
+
+test "escaping borrowed callbacks and failed lexical writes leave the image untouched" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        defer s.close()
+        assert s.submit("seed", "let count = 7").outcome is .Number(7)
+        assert s.submit("divide", "let divide = { n: u64 => count = count / n }").outcome is .Defined(_)
+        let data = s.snapshot()?
+        assert s.submit("borrow", "let escape = { () -> u64 -> u64 => { x: u64 => x + count } }").outcome is .Error { .. }
+        assert s.submit("alias", "let borrow = { mut x: u64 => count + x }").outcome is .Error { .. }
+        assert s.submit("wrong", "divide(false)").outcome is .Error { .. }
+        assert s.submit("trap", "divide(0)").outcome is .Error { kind: .Trap, .. }
+        assert s.snapshot()? == data
+    }
+}
+
+test "editing a running counter retains its original shared cell and rejects broken revisions" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        defer s.close()
+        assert s.submit("seed", "let n = 0").outcome is .Number(0)
+        assert s.submit("tick", "let tick = { => n = n + 1 }").outcome is .Defined(_)
+        assert s.submit("read", "let current = { => n }").outcome is .Defined(_)
+        assert s.submit("one", "tick()").outcome is .Number(1)
+        assert s.submit("two", "tick()").outcome is .Number(2)
+        assert s.submit("three", "tick()").outcome is .Number(3)
+        assert s.submit("shadow", "let n = 100").outcome is .Number(100)
+        assert s.submit("entry", "true").outcome is .Flag(true)
+        assert s.submit("edit", "let tick = { => n = n + 10 }").outcome is .Defined(_)
+        assert s.submit("thirteen", "tick()").outcome is .Number(13)
+        assert s.submit("alias", "current()").outcome is .Number(13)
+        let saved = s.snapshot()?
+        for edit in [
+            "let tick = { => n = n + false }",
+            "let tick = { => n + 1 }",
+            "let tick = { by: u64 => n = n + by }",
+            "fn lbLexical_tick(n: bool) -> u64 { if n { 1 } else { 0 } }"
+        ] {
+            assert s.submit("bad", edit).outcome is .Error { .. }
+            assert s.snapshot()? == saved
+        }
+        assert s.rerun().outcome is .Flag(true)
+        let again = s.submit("again", "tick()")
+        assert again.outcome is .Number(23)
+        assert_warm(again.metrics)
+        assert s.submit("other", "n").outcome is .Number(100)
+    }
+}
+
+test "explicit lexical migration extends captures atomically and survives reopening" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        defer s.close()
+        assert s.submit("n", "let n = 3").outcome is .Number(3)
+        assert s.submit("tick", "let tick = { => n = n + 1 }").outcome is .Defined(_)
+        assert s.submit("step", "let step = 10").outcome is .Number(10)
+        let before = s.snapshot()?
+        for edit in [
+            "let tick = { => n = n + step }",
+            "migrate missing = { => n = n + step }",
+            "migrate tick = { => step = n + step }",
+            "migrate tick = { b: bool => n = if b { n + step } else { n } }"
+        ] {
+            assert s.submit("bad", edit).outcome is .Error { .. }
+            assert s.snapshot()? == before
+        }
+        assert s.submit("add", "migrate tick = { => n = n + step }").outcome is .Defined(_)
+        assert s.submit("bump", "let bump = { => step = step + 1 }").outcome is .Defined(_)
+        assert s.submit("run", "tick()").outcome is .Number(13)
+        let data = s.snapshot()?
+        let t = LiveSession.create()?
+        defer t.close()
+        assert t.restore("data", data).outcome is .Restored
+        assert t.snapshot()? == data
+        assert t.submit("bump", "bump()").outcome is .Number(11)
+        assert t.submit("drop", "migrate tick = { => n = n + 1 }").outcome is .Error { .. }
+        assert t.submit("tick", "tick()").outcome is .Number(24)
+    }
+}

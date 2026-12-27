@@ -1,0 +1,98 @@
+namespace blood.drive
+
+priv fn assert_warm(metrics: LiveMetrics) needs { std.r#test.Asserts } {
+    assert metrics.steps > 0
+    assert metrics.checks == 0 && metrics.edits == 0 && metrics.query_ns == 0
+    assert metrics.words == 0
+}
+
+test "prepared calls reuse bytecode across changing arguments and shared lexical fields" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess, std.sys.Clock.Live, DeniedLiveHost } {
+        let s = LiveSession.create()?
+        defer s.close()
+        assert s.submit("seed", "let total = 1").outcome is .Number(1)
+        assert s.submit("add", "let add = { n: u64 => total = total + n }").outcome is .Defined(_)
+        let start = std.sys.Clock.now()
+        let cold = s.submit("first", "add(2)")
+        let prepared = std.sys.Clock.now()
+        assert cold.outcome is .Number(3)
+        assert cold.metrics.words > 0 && cold.metrics.edits > 0
+        let total = 3u64
+        let begin = std.sys.Clock.now()
+        for n in 1..=1000 {
+            let report = s.submit("step", "add($n)")
+            total += n
+            let value = match report.outcome { .Number(answer) => answer, _ => 0u64 }
+            assert value == total
+            assert_warm(report.metrics)
+        }
+        let mean = (std.sys.Clock.now() - begin) / 1000
+        std.os.print("prepared cold_ns=${prepared-start} warm_mean_ns=$mean calls=1000\n")?
+        assert s.prepared.len() == 1
+        let b = s.objects.binding("add")?
+        s.edit_field(b.captures[0].object, "value", .Number(7))?
+        let doubled = s.submit("same", "add(total)")
+        assert doubled.outcome is .Number(14)
+        assert_warm(doubled.metrics)
+        assert s.submit("bad", "add(1 + 2)").outcome is .Error { .. }
+        assert s.submit("bad", "add(1) + 2").outcome is .Error { .. }
+        assert s.submit("bad", "add(false)").outcome is .Error { .. }
+        let metrics = LiveMetrics {}
+        assert call_function(mut s, "add", [.Number(3)], mut metrics)? == .Number(17)
+        assert_warm(metrics)
+        s.close()
+        assert s.prepared.is_empty()
+    }
+}
+
+test "prepared calls follow helper edits and restore only after successful publication" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        defer s.close()
+        let helper = "fn adjust(x: u64) -> u64 { 10 / x }"
+        assert s.submit("fn", helper).outcome is .Defined(_)
+        assert s.submit("seed", "let total = 1").outcome is .Number(1)
+        assert s.submit("add", "let add = { n: u64 => total = total + adjust(n) }").outcome is .Defined(_)
+        assert s.submit("cold", "add(5)").outcome is .Number(3)
+        let saved = s.snapshot()?
+        assert s.submit("bad", helper.replace("10 / x", "false")).outcome is .Error { .. }
+        assert s.restore("bad", "invalid").outcome is .Error { .. }
+        assert s.submit("trap", "add(0)").outcome is .Error { kind: .Trap, .. }
+        assert s.snapshot()? == saved
+        let after = s.submit("retry", "add(2)")
+        assert after.outcome is .Number(8)
+        assert_warm(after.metrics)
+        assert s.submit("edit", helper.replace("10 / x", "x * 10")).outcome is .Defined(_)
+        assert s.prepared.is_empty()
+        assert s.submit("fresh", "add(2)").outcome is .Number(28)
+        assert s.restore("old", saved).outcome is .Restored
+        assert s.prepared.is_empty()
+        assert s.submit("again", "add(2)").outcome is .Number(8)
+    }
+}
+
+test "prepared calls share a target across bindings but never retain provider grants" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        defer s.close()
+        let source = "fn step(n: u64, by: u64) -> u64 needs { LiveHost } { LiveHost.call(\"advance\", LiveArgs { a: n, b: by, c: 0, d: 0 }) }"
+        assert s.submit("fn", source).outcome is .Defined(_)
+        s.objects.insert(lifeblood.Object { id: "env", schema: "counter", fields: [
+            lifeblood.Field { name: "n", value: .Number(1) }
+        ] })?
+        s.bind_function("next", "step", [lifeblood.Capture { object: "env", field: "n" }], .Some(0))?
+        s.capture("brush", "step", .Owned { object: "env", field: "n" })?
+        provide { LiveHost.Offset(10) } { assert s.call_function("next", [.Number(2)])? == .Number(13) }
+        provide { DeniedLiveHost } {
+            assert s.invoke_closure("brush", 9).outcome is .Error { kind: .Evaluation, .. }
+        }
+        assert s.objects.read("env", "n") == .Some(.Number(13))
+        provide { LiveHost.Offset(1) } {
+            let after = s.invoke_closure("brush", 3)
+            assert after.outcome is .Number(17)
+            assert after.metrics.resumes == 1
+            assert_warm(after.metrics)
+        }
+        assert s.prepared.len() == 1
+    }
+}

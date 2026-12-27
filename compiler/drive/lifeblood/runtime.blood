@@ -27,7 +27,7 @@ pub struct LiveReport {
     pub metrics: LiveMetrics
 }
 
-priv enum SessionAction { Submit, Rerun, Restore, Closure(u64) }
+priv enum SessionAction { Submit, Rerun, Restore, Refresh, Closure(u64) }
 
 /// Each session has its own disposable store and resident compiler.
 pub fn LiveSession.create() -> LiveSession
@@ -55,7 +55,7 @@ pub fn LiveSession.close(mut s: LiveSession) needs { std.os.Libc } {
     if s.dir == "" { return }
     s.state.close()
     s.last = []
-    s.image = LiveImage {}
+    publish_image(mut s, LiveImage {})
     s.objects = lifeblood.Graph.new()
     s.proofs = []
     s.arena = LiveArena {}
@@ -95,16 +95,20 @@ priv fn session_apply(mut s: LiveSession, action: SessionAction, input: str, mut
     match action {
         .Restore => {
             stats.issue = .Image
-            let candidate = decode_checkpoint(input)?
+            let candidate = decode_checkpoint(input, s.objects)?
             let LiveCheckpoint { image, objects } = move candidate
             s.objects.check_restore(objects) ?? fail live_error("incompatible object schema")
-            let checked = live_prepare(mut s, image, mut stats)?
+            let checked = live_prepare(mut s, materialized_image(image, objects)?, mut stats)?
             s.last = [move checked]
-            s.image = move image
+            publish_image(mut s, move image)
             s.objects = move objects
             .Restored
         }
         .Closure(argument) => run_closure(mut s, input, argument, mut stats)?
+        .Refresh => {
+            let reads = lifeblood.ViewReads.new()
+            .Number(refresh_view(mut s, input, mut reads, mut stats)?)
+        }
         .Rerun => repeat_entry(mut s, mut stats)?
         .Submit => {
             if input.len > 32768 { fail live_error("submission too large") }
@@ -130,7 +134,7 @@ priv fn session_report(mut s: LiveSession, action: SessionAction, source_id: str
         }
     }
     s.submitted = ""
-    if !(action is .Rerun | .Closure(_)) && !(outcome is .Error { .. } | .Defined(_) | .Exposed(_)) {
+    if !(action is .Rerun | .Refresh | .Closure(_)) && !(outcome is .Error { .. } | .Defined(_) | .Exposed(_)) {
         s.entry_id = source_id.clone()
     }
     LiveReport { source_id: source_id.clone(), outcome, metrics }

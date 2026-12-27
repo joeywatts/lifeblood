@@ -46,10 +46,10 @@ priv fn live_encode(image: LiveImage, header: str = LIVE_HEADER, objects: str = 
     "${out}end\n"
 }
 
-priv fn decode_checkpoint(source: str) -> LiveCheckpoint fails { blood.eval.Gap } {
+priv fn decode_checkpoint(source: str, resident: lifeblood.Graph = lifeblood.Graph.new()) -> LiveCheckpoint fails { blood.eval.Gap } {
     if source.len > LIVE_LIMIT || !source.ends_with("\nend\n") { fail live_error("incomplete or oversized image") }
     let image = LiveImage {}
-    let objects = lifeblood.Graph.new()
+    let objects = resident.empty_copy()
     let record = ""
     let lines = std.text.lines(source)
     if lines.len() < 2 || lines.len() > 18000 || (lines[0] != LIVE_HEADER && lines[0] != LIVE_V3 && lines[0] != LIVE_V2 && lines[0] != LIVE_NUMERIC) { fail live_error("incompatible image") }
@@ -57,7 +57,7 @@ priv fn decode_checkpoint(source: str) -> LiveCheckpoint fails { blood.eval.Gap 
         let row = lines[i]
         if i == 1 && lines[0] == LIVE_HEADER && row.starts_with("objects ") {
             record = row[8..row.len].clone()
-            objects = lifeblood.Graph.decode(record) ?? fail live_error("invalid object graph")
+            objects = lifeblood.Graph.decode(record, resident) ?? fail live_error("invalid object graph")
             if objects.roots().is_empty() { fail live_error("empty object graph") }
             continue
         }

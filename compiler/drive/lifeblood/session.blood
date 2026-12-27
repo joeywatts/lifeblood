@@ -34,6 +34,7 @@ pub struct LiveSession {
     priv dir: str
     priv last: Vec<blood.eval.LiveProgram> = []
     priv prepared: Vec<PreparedCall> = []
+    priv resources: lifeblood.Resources = lifeblood.Resources.new()
     priv arena: LiveArena = LiveArena {}
     priv proofs: Vec<std.text.Pair> = []
     priv entry_id: str = ""
@@ -417,5 +418,6 @@ pub fn lbNative(operation: str, args: LiveArgs) -> u64 {
 /// Graph mutations alone change only the inputs read at invocation.
 priv fn publish_image(mut s: LiveSession, move image: LiveImage) {
     s.prepared = []
+    s.resources.clear()
     s.image = move image
 }

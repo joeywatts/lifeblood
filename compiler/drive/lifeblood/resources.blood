@@ -1,0 +1,33 @@
+namespace blood.drive
+
+/// Dispatch a checked action once per strictly increasing host event number.
+/// The return value is the immediate acknowledgement, not the resource value.
+/// Route the asynchronous result back to this session with the same number.
+pub fn LiveSession.start_resource(mut s: LiveSession, event: u64, action: str, destination: lifeblood.Capture) -> u64
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } fails { LiveFault } {
+    if s.dir == "" { fail LiveFault { message: "closed session" } }
+    s.resources.begin(s.objects, event, action, destination) ?? fail LiveFault { message: "invalid or repeated resource action" }
+    let result = try { s.call_function(action, [.Number(event)])? } catch {
+        LiveFault { message } => {
+            let _ = s.complete_resource(event, .Err(message.clone()))
+            fail LiveFault { message: message.clone() }
+        }
+    }
+    let .Number(ack) = result else {
+        let _ = s.cancel_resource(event)
+        fail LiveFault { message: "expected numeric acknowledgement" }
+    }
+    ack
+}
+
+pub fn LiveSession.resource_state(s: LiveSession, event: u64) -> Option<lifeblood.Resources.State> {
+    s.resources.state(event)
+}
+
+pub fn LiveSession.cancel_resource(mut s: LiveSession, event: u64) -> bool {
+    s.resources.cancel(event)
+}
+
+pub fn LiveSession.complete_resource(mut s: LiveSession, event: u64, reply: Result<u64, str>) -> bool {
+    s.resources.complete(mut s.objects, event, reply)
+}

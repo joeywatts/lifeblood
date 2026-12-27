@@ -1,0 +1,57 @@
+namespace blood.drive
+
+test "one explicit Blood action dispatches once and only a current reply invalidates refresh" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        defer s.close()
+        s.objects.insert(lifeblood.Object { id: "canvas", schema: "drawing", fields: [
+            lifeblood.Field { name: "width", value: .Number(5) },
+            lifeblood.Field { name: "pixels", value: .Number(8) }
+        ] })?
+        let draw = "fn draw(width: u64, event: u64) -> u64 needs { LiveHost } { LiveHost.call(\"canvas.draw\", LiveArgs { a: event, b: 0, c: width, d: 42 }) }"
+        assert s.submit("action", draw).outcome is .Defined(_)
+        s.bind_function("stroke", "draw", [lifeblood.Capture { object: "canvas", field: "width" }])?
+        s.objects.bind("stroke", "stroke")?
+        let dest = lifeblood.Capture { object: "canvas", field: "pixels" }
+        let view = "fn pixels() -> u64 needs { LiveHost } { LiveHost.call(\"read/canvas/pixels\", LiveArgs { a: 0, b: 0, c: 0, d: 0 }) }"
+        assert s.submit("view", view).outcome is .Defined(_)
+        assert s.refresh("pixels").outcome is .Number(8)
+        let image = s.snapshot()?
+        let log = std.sync.Mutex.new(StrokeLog {})
+        provide { LiveHost.Recording(log) } {
+            assert s.start_resource(1, "stroke", dest)? == 1
+            assert (try s.start_resource(1, "stroke", dest)).is_err()
+            assert s.resource_state(1) is .Some(.Pending)
+            assert s.snapshot()? == image
+            assert s.refresh("pixels").metrics.steps == 0
+        }
+        assert s.complete_resource(1, .Ok(21))
+        assert !s.complete_resource(1, .Ok(22))
+        assert s.refresh("pixels").outcome is .Number(21)
+        assert s.refresh("pixels").metrics.steps == 0
+        provide { LiveHost.Recording(log) } {
+            assert s.start_resource(2, "stroke", dest)? == 2
+            assert s.restore("before", image).outcome is .Restored
+            assert !s.complete_resource(2, .Ok(99))
+            assert (try s.start_resource(2, "stroke", dest)).is_err()
+            assert s.refresh("pixels").outcome is .Number(8)
+        }
+        provide { DeniedLiveHost } {
+            assert (try s.start_resource(3, "stroke", dest)).is_err()
+            assert s.resource_state(3) is .Some(.Failed(_))
+            assert !s.complete_resource(3, .Ok(77))
+            assert s.snapshot()? == image
+        }
+        provide { LiveHost.Recording(log) } {
+            assert (try s.start_resource(3, "stroke", dest)).is_err()
+            assert s.start_resource(4, "stroke", dest)? == 3
+            assert s.cancel_resource(4)
+            assert !s.complete_resource(4, .Ok(33))
+            assert s.refresh("pixels").metrics.steps == 0
+        }
+        let state = std.sync.Mutex.into_inner(move log)
+        assert state.commands.len() == 3
+        assert state.commands[0].a == 1 && state.commands[0].c == 5
+        assert state.commands[1].a == 2 && state.commands[2].a == 4
+    }
+}

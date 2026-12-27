@@ -211,3 +211,11 @@ The [guard and verification commands](guard.md) cover static viewing, one author
 On Linux x86-64 with Blood 0.0.23, an isolated copy of apps/lifeblood-guard passed four tests with `blood test --dev .`, `blood check .` and `blood lint .`. The tests exercise terminal escaping, import overflow, the worker command and limits, and cancellation, revocation and timeout with a live child. A dev build against the earlier M13 worker returned 42 from handles.image in 454, 310 and 314 ms wall time. It rejected a truncated image and an ambient clock request. SIGINT and SIGTERM each reaped a running worker with zero result bytes. M13 ignored TMPDIR, so its two interrupted stores needed manual cleanup.
 
 The runtime test covers denied ambient services and withdrawal of an explicit provider across rerun and restore. The remaining security question is independent OS confinement if the trusted compiler or VM fails. Keep unfamiliar documents in static mode pending that evidence.
+
+The integrated Linux worker passed the CLI checker through recovery and two restarts. The guard returned 42 for handles.image, displayed input statically, and rejected missing host authority, ambient Clock, truncation and an import one byte over 1 MiB. For two live invocations, /proc reported 8 CPU seconds, 1 GiB address space and 32 MiB per file as both hard and soft limits. SIGINT and SIGTERM each reaped the worker, returned no output and removed its private directory. The worker shares the host OS account. See the [isolation limits](guard.md) before deployment.
+
+The combined focused suite passed 107 tests (97 executed, 10 cached) on the development build. This covers the guard, persistent objects, closures, views, inspection, fragments, native calls, image recovery, VM suspension, tracing and GC. Run from the loaded repository.
+
+```sh
+blood test --dev compiler/drive/lifeblood/*_tests.blood pkg/lifeblood/*_tests.blood apps/lifeblood-guard/main_tests.blood compiler/eval/live_resume_tests.blood compiler/eval/trace_tests.blood compiler/eval/value_gc_tests.blood
+```

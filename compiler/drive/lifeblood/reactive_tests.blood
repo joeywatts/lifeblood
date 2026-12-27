@@ -1,0 +1,97 @@
+namespace blood.drive
+
+priv const VIEW_HELPER: str = "fn pull(path: str) -> u64 needs { LiveHost } { LiveHost.call(path, LiveArgs { a: 0, b: 0, c: 0, d: 0 }) }"
+
+test "reactive Blood tracks selected fields through cached children and retires results on helper edits" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        defer s.close()
+        s.objects.insert(lifeblood.Object { id: "panel", schema: "settings", fields: [
+            lifeblood.Field { name: "left", value: .Number(3) },
+            lifeblood.Field { name: "right", value: .Number(5) },
+            lifeblood.Field { name: "flip", value: .Flag(false) }
+        ] })?
+        s.objects.bind("settings", "panel")?
+        assert s.submit("pull", VIEW_HELPER).outcome is .Defined(_)
+        let scale = "fn scale(n: u64) -> u64 { n * 2 }"
+        assert s.submit("scale", scale).outcome is .Defined(_)
+        let choice = """
+fn selected() -> u64 needs { LiveHost } {
+    if pull("read/panel/flip") == 0 { return scale(pull("read/panel/left")) }
+    scale(pull("read/panel/right"))
+}
+"""
+        assert s.submit("child", choice).outcome is .Defined(_)
+        let parent = "fn total() -> u64 needs { LiveHost } { pull(\"view/selected\") + 1 }"
+        assert s.submit("parent", parent).outcome is .Defined(_)
+        assert s.submit("entry", "20 + 22").outcome is .Number(42)
+        let image = s.snapshot()?
+        assert s.refresh("selected").outcome is .Number(6)
+        let first = s.refresh("total")
+        assert first.outcome is .Number(7) && first.metrics.resumes == 1
+        assert s.snapshot()? == image
+        s.edit_field("panel", "right", .Number(8))?
+        let hit = s.refresh("total")
+        assert hit.outcome is .Number(7) && hit.metrics.steps == 0
+        s.edit_field("panel", "flip", .Flag(true))?
+        let switched = s.refresh("total")
+        assert switched.outcome is .Number(17) && switched.metrics.resumes == 3 && switched.metrics.checks == 0
+        s.edit_field("panel", "left", .Number(9))?
+        assert s.refresh("total").metrics.steps == 0
+        s.objects.set("panel", "right", .Number(10))?
+        assert s.refresh("total").outcome is .Number(21)
+        assert s.submit("bad", scale.replace("n * 2", "false")).outcome is .Error { .. }
+        assert s.refresh("total").metrics.steps == 0
+        assert s.submit("edit", scale.replace("n * 2", "n * 3")).outcome is .Defined(_)
+        assert s.refresh("total").outcome is .Number(31)
+        let repeat = s.rerun()
+        assert repeat.source_id == "entry" && repeat.outcome is .Number(42)
+        assert s.restore("old", image).outcome is .Restored
+        assert s.refresh("total").outcome is .Number(7)
+    }
+}
+
+test "reactive cycles abort suspended calls and recover when the branch changes" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        defer s.close()
+        s.objects.insert(lifeblood.Object { id: "panel", schema: "settings", fields: [
+            lifeblood.Field { name: "flip", value: .Flag(true) }
+        ] })?
+        assert s.submit("pull", VIEW_HELPER).outcome is .Defined(_)
+        let a = "fn first() -> u64 needs { LiveHost } { pull(\"view/second\") }"
+        let b = "fn second() -> u64 needs { LiveHost } { if pull(\"read/panel/flip\") == 1 { return pull(\"view/first\") }; 9 }"
+        assert s.submit("first", a).outcome is .Defined(_)
+        assert s.submit("second", b).outcome is .Defined(_)
+        assert s.refresh("first").outcome is .Error { kind: .Evaluation, message: "view cycle at first", .. }
+        s.objects.set("panel", "flip", .Flag(false))?
+        assert s.refresh("first").outcome is .Number(9)
+        s.objects.set("panel", "flip", .Flag(true))?
+        assert s.refresh("first").outcome is .Error { kind: .Evaluation, .. }
+        s.objects.set("panel", "flip", .Flag(false))?
+        assert s.refresh("first").metrics.steps == 0
+        assert s.refresh("pull").outcome is .Error { kind: .Check, .. }
+    }
+}
+
+test "reactive refresh cannot repeat an explicit stroke even inside a drawing grant" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        defer s.close()
+        let draw = "fn paint() -> u64 needs { LiveHost } { LiveHost.call(\"canvas.draw\", LiveArgs { a: 1, b: 2, c: 3, d: 4 }) }"
+        assert s.submit("paint", draw).outcome is .Defined(_)
+        assert s.submit("pull", VIEW_HELPER).outcome is .Defined(_)
+        let indirect = "fn picture() -> u64 needs { LiveHost } { pull(\"view/paint\") }"
+        assert s.submit("picture", indirect).outcome is .Defined(_)
+        let log = std.sync.Mutex.new(StrokeLog {})
+        provide { LiveHost.Recording(log) } {
+            let event = s.submit_with_host("event", "provide { LiveNative } { paint() }")
+            assert event.outcome is .Number(1)
+            for name in ["paint", "picture", "picture"] {
+                assert s.refresh(name).outcome is .Error { kind: .Evaluation, message: "unauthorized view request", .. }
+            }
+        }
+        let state = std.sync.Mutex.into_inner(move log)
+        assert state.commands.len() == 1
+    }
+}

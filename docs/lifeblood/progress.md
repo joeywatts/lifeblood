@@ -257,3 +257,7 @@ Go for fixed trusted publications. Defer local Blood editing until a browser ses
 ## M29
 
 [Portable session](in-memory.md) reuses the checked prefix and rebuilds the suffix for ordered pure u64 functions. The native portable regression passed again after integrating the earlier runtime changes in the reduced workspace. No file or process service is required on the edit path.
+
+## M30
+
+[Browser editing](browser-editing.md) passed three fresh Chromium runs before integration, with a median of 1.8 ms for a warm edit and 65 calls. Reran the worker regression with the integrated 13,421,691-byte release Wasm build, including offline editing, failed edits and reopening.

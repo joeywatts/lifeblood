@@ -13,8 +13,8 @@ priv const CLOSURE_SCHEMA: str = "lifeblood.closure.u64"
 /// Validate the data portion of the contract. The embedding session checks
 /// the symbol and guest signature against its own current definitions.
 pub fn Graph.closure(g: Graph, id: str) -> Closure fails { Error } {
-    let obj = g.get(id) ?? fail .Missing
-    if obj.schema != CLOSURE_SCHEMA || obj.version != 1 || obj.element is .Some(_) || obj.fields.len() != 3 { fail .Incompatible }
+    let i = object_index(g, id) ?? fail .Missing
+    if g.objects[i].schema != CLOSURE_SCHEMA || g.objects[i].version != 1 || g.objects[i].element is .Some(_) || g.objects[i].fields.len() != 3 { fail .Incompatible }
     let .Some(.Text(target)) = g.read(id, "target") else { fail .Incompatible }
     let .Some(.Ref(environment)) = g.read(id, "object") else { fail .Incompatible }
     let .Some(.Text(field)) = g.read(id, "field") else { fail .Incompatible }
@@ -31,10 +31,12 @@ pub fn Graph.insert_closure(mut g: Graph, id: str, c: Closure) fails { Error } {
     ] })?
 }
 
-/// Enumerate only closures reachable from document roots.
-pub fn Graph.closures(g: Graph) -> Vec<Closure> fails { Error } {
+/// Include closures reachable from document roots and an optional additional object.
+pub fn Graph.closures(g: Graph, extra: Option<str> = .None) -> Vec<Closure> fails { Error } {
     let out: Vec<Closure> = []
-    for obj in reachable(g)? {
+    let roots = g.roots()
+    if extra is .Some(id) { roots.push(Root { name: id.clone(), id: id.clone() }) }
+    for obj in reachable_from(g, roots)? {
         if obj.schema == CLOSURE_SCHEMA { out.push(g.closure(obj.id)?) }
     }
     move out

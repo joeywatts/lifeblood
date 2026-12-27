@@ -173,3 +173,9 @@ The package uses a flat object table with linear lookup and a canonical JSON rec
 [Contract and two-process verification](closures.md). Five isolated package tests passed with `blood test .` on a copy of pkg/lifeblood, followed by `blood check .` and `blood lint .` with zero findings. The runtime case covers edits, denied access, provider replacement, escaping borrows, shared state and rejection of a missing target on restore.
 
 Each call prepares a temporary entry. The supported environment exposes one mutable u64 slot. Next, track dependent reads so updating a brush invalidates a preview without repeating a stroke.
+
+## M18 · Object inspection
+
+[Inspector contract and restart example](inspection.md). Seven tests passed with `blood test .` on an isolated copy of pkg/lifeblood. `blood check .` and `blood lint .` passed with zero findings. Tests cover cycle and alias classification, closure inspection after restore, dangling links, depth and slot budgets. The session test exercises failed edits, navigation after a definition change and invocation after restore.
+
+Inspection budgets count headers and slots. An edit copies the graph and validates a checkpoint. Next, transfer one used brush into another image without bringing along unrelated roots or grants.

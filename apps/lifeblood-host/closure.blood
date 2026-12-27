@@ -34,6 +34,19 @@ priv fn sequence(mode: str, path: str)
         if !(s.restore("saved", std.sys.Fs.read_text(path)?).outcome is .Restored) {
             fail blood.drive.LiveFault { message: "restore" }
         }
+        if mode == "inspect" {
+            let active = s.objects.root("pen") ?? fail blood.drive.LiveFault { message: "missing pen" }
+            let report = s.objects.inspect(active)?
+            if report.truncated || report.nodes.len() != 2 { fail blood.drive.LiveFault { message: "unexpected graph" } }
+            let brush = s.behavior(report.nodes[0].id)?
+            std.os.print("active=$active definition=${brush.source}\n")?
+            let c = brush.capture
+            if s.objects.read(c.object, c.field) != .Some(.Number(1)) { fail blood.drive.LiveFault { message: "unexpected color" } }
+            s.edit_field(c.object, c.field, .Number(2))?
+            stroke(mut s, "marker", 2, 0)?
+            std.os.print("${c.object}.${c.field} edited=2 next=0\n")?
+            return
+        }
         stroke(mut s, "marker", 1, 2)?
         stroke(mut s, "pen", 2, 0)?
         std.os.print("resumed colors=1,2 next=0\n")?
@@ -43,8 +56,8 @@ priv fn sequence(mode: str, path: str)
 pub fn closure_main() -> u8 {
     provide { std.sys.SystemEnv, std.os.Libc, std.sys.SystemProcess, std.sys.SystemFs, std.sys.SystemStdio } {
         let args = std.os.args()
-        if args.len() != 2 || (args[0] != "save" && args[0] != "resume") {
-            std.sys.Stdio.eprintln("usage: lifeblood-closure save|resume PATH")
+        if args.len() != 2 || (args[0] != "save" && args[0] != "resume" && args[0] != "inspect") {
+            std.sys.Stdio.eprintln("usage: lifeblood-closure save|resume|inspect PATH")
             return 2
         }
         try {

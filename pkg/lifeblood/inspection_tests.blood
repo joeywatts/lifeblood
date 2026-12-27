@@ -1,0 +1,46 @@
+namespace lifeblood
+
+test "inspection distinguishes cycles from shared references and exposes captures" {
+    let g = Graph.new()
+    g.insert(Object { id: "palette", schema: "colors", fields: [
+        Field { name: "color", value: .Number(5) },
+        Field { name: "owner", value: .Ref("pen") }
+    ], element: .Some(.Ref) })?
+    g.insert_closure("pen", Closure { target: "brush", object: "palette", field: "color" })?
+    g.insert(Object { id: "tip", schema: "point" })?
+    g.push("palette", .Ref("tip"))?
+    g.push("palette", .Ref("tip"))?
+    g.bind("active", "pen")?
+    let saved = g.encode()?
+    let restored = Graph.decode(saved)?
+    let report = restored.inspect(restored.root("active") ?? "")?
+    assert report.nodes.len() == 3
+    assert !report.truncated
+    assert report.nodes[0].capture is .Some(c) && c.target == "brush" && c.object == "palette" && c.field == "color"
+    assert report.nodes[1].slots[0].key is .Field("color")
+    assert report.nodes[1].slots[0].value == .Number(5)
+    assert report.nodes[1].slots[1].link == .Some(.Cycle)
+    assert report.nodes[1].slots[2].link == .Some(.Expanded)
+    assert report.nodes[1].slots[3].key is .Item(1)
+    assert report.nodes[1].slots[3].link == .Some(.Shared)
+    assert restored.encode()? == saved
+}
+
+test "inspection bounds wide collections and deep paths independently" {
+    let g = Graph.new()
+    g.insert(Object { id: "a", schema: "list", element: .Some(.Ref), items: [.Ref("b"), .Ref("c")] })?
+    g.insert(Object { id: "b", schema: "leaf" })?
+    assert (try g.inspect("missing")).is_err()
+    assert (try g.inspect("a")).is_err()
+    g.insert(Object { id: "c", schema: "leaf" })?
+    assert g.inspect("a", 0)?.nodes.is_empty()
+    let short = g.inspect("a", 2)?
+    assert short.truncated
+    assert short.nodes[0].slots.len() == 1
+    assert short.nodes[0].slots[0].link == .Some(.Limited)
+    let shallow = g.inspect("a", 10, 0)?
+    assert shallow.truncated
+    assert shallow.nodes.len() == 1
+    assert shallow.nodes[0].slots.len() == 2
+    assert !g.inspect("a", 5, 1)?.truncated
+}

@@ -43,3 +43,35 @@ test "restored closures follow edits and share an owned counter with a fresh pro
         assert restored.objects.read("env", "n") == .Some(.Number(11))
     }
 }
+
+test "inspector follows the checked definition and publishes only valid brush edits" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        defer s.close()
+        let source = "fn brush(color: u64, by: u64) -> u64 needs { LiveHost } { LiveHost.call(\"advance\", LiveArgs { a: color, b: by, c: 0, d: 0 }) }"
+        assert s.submit("code", source).outcome is .Defined(_)
+        s.objects.insert(lifeblood.Object { id: "palette", schema: "colors", fields: [lifeblood.Field { name: "color", value: .Number(0) }] })?
+        s.capture("pen", "brush", .Owned { object: "palette", field: "color" })?
+        assert (try s.edit_field("pen", "target", .Text("missing"))).is_err()
+        s.objects.bind("active", "pen")?
+        let report = s.objects.inspect(s.objects.root("active") ?? "")?
+        let brush = s.behavior(report.nodes[0].id)?
+        assert brush.source == source
+        assert (try s.behavior("palette")).is_err()
+        let before = s.snapshot()?
+        assert (try s.edit_field("pen", "object", .Ref("absent"))).is_err()
+        assert (try s.edit_field("pen", "field", .Text("absent"))).is_err()
+        assert (try s.edit_field("pen", "target", .Text("absent"))).is_err()
+        assert (try s.edit_field("palette", "color", .Flag(true))).is_err()
+        assert s.snapshot()? == before
+        s.edit_field(brush.capture.object, brush.capture.field, .Number(8))?
+        let changed = source.replace("b: by", "b: by * 2")
+        assert s.submit("code", changed).outcome is .Defined(_)
+        assert s.behavior("pen")?.source == changed
+        let restored = LiveSession.create()?
+        defer restored.close()
+        assert restored.restore("edited", s.snapshot()?).outcome is .Restored
+        assert restored.behavior("pen")?.source == changed
+        provide { LiveHost.Offset(0) } { assert restored.invoke_closure("pen", 1).outcome is .Number(10) }
+    }
+}

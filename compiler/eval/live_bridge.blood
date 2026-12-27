@@ -260,3 +260,12 @@ pub fn LiveProgram.resume_native(mut p: LiveProgram, move yielded: LiveResult, a
     p.bridge.pending = .None
     p.resume.push(move saved)
 }
+
+/// Release any unanswered request and its run state after an invocation.
+/// Keep the module, request hooks and lazy bytecode for the next fresh run.
+pub fn LiveProgram.discard_run(mut p: LiveProgram) {
+    p.resume = []
+    p.bridge.pending = .None
+    p.bridge.suspended = []
+    p.bridge.slot = 0
+}

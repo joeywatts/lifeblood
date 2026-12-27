@@ -66,7 +66,7 @@ priv fn release_canvas(log: std.sync.Mutex<StrokeLog>) {
     log.with { mut state => state.releases += 1 }
 }
 
-priv layer LiveHost.Recording(log: std.sync.Mutex<StrokeLog>): LiveHost {
+pub layer LiveHost.Recording(log: std.sync.Mutex<StrokeLog>): LiveHost {
     defer release_canvas(log)
     fn call(operation: str, args: blood.eval.LiveArgs) -> u64 fails { LiveFault } {
         if operation != "canvas.draw" { fail LiveFault { message: "unknown operation" } }

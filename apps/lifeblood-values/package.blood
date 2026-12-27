@@ -1,0 +1,7 @@
+Package {
+    name: "lifeblood-values"
+    src: "."
+    entry: "lifeblood_values.main"
+    deps: [Dep { name: "lifeblood", caps: [] }]
+    caps: [.Env, .Fs, .Stdio]
+}

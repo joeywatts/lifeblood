@@ -1,0 +1,140 @@
+namespace lifeblood
+
+/// A logical reference in a derived value. The wire key is reserved even in maps.
+@derive(std.Json, std.JsonSchema, Eq)
+pub struct Link {
+    @std.Json(rename: "$$lifeblood")
+    pub id: str
+}
+
+priv const VALUE_PREFIX: str = "lifeblood.value/"
+
+priv struct Codec {
+    priv schema: str
+    priv accepts: fn(str) -> bool
+}
+
+priv fn value_schema<T: std.JsonSchema>() -> str {
+    "$VALUE_PREFIX${T.json_schema().encode()}"
+}
+
+/// Register a structural wire contract and a process-local decoder. Neither
+/// the function nor its address is part of a snapshot.
+pub fn Graph.register_value<T: std.Json + std.JsonSchema>(mut g: Graph) {
+    let schema = value_schema<T>()
+    for existing in g.codecs {
+        if existing.schema == schema { return }
+    }
+    let accepts: fn(str) -> bool = { data =>
+        if (try std.json.decode<T>(data)) is .Ok(v) { std.json.encode(v) == data }
+        else { false }
+    }
+    g.codecs.push(Codec { schema, accepts })
+}
+
+/// Split links into ordinary graph edges in document order. A blank ID is
+/// the placeholder on disk. Imports can then rename edges without modifying
+/// unrelated strings, even when a string equals an object ID.
+priv struct Links {
+    priv edges: Vec<Value> = []
+    priv next: u64 = 0
+    priv unpack: bool = false
+}
+
+priv fn Links.visit(mut links: Links, move value: std.json.Value) -> std.json.Value fails { Error } {
+    match move value {
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                if keys.get(i) == "$$lifeblood" {
+                    if keys.len() != 1 { fail .Malformed }
+                    let id = values.get(i).as_str() ?? fail .Malformed
+                    if links.unpack {
+                        if id != "" || links.next >= links.edges.len() { fail .Malformed }
+                        let .Ref(target) = links.edges[links.next] else { fail .Malformed }
+                        links.next += 1
+                        values.set(i, .Str { value: target.clone() })
+                    } else {
+                        if id == "" { fail .InvalidName }
+                        links.edges.push(.Ref(move id))
+                        values.set(i, .Str { value: "" })
+                    }
+                } else {
+                    let child = values.get(i).clone()
+                    values.set(i, links.visit(move child)?)
+                }
+            }
+            .Object { keys, values }
+        }
+        .List { items } => {
+            for i in 0..items.len() {
+                let child = items.get(i).clone()
+                items.set(i, links.visit(move child)?)
+            }
+            .List { items }
+        }
+        other => move other
+    }
+}
+
+priv fn pack_value<T: std.Json + std.JsonSchema>(id: str, value: T) -> Object fails { Error } {
+    let links = Links {}
+    let dom = std.json.Value.parse(std.json.encode(value)) ?? fail .Malformed
+    let payload = links.visit(move dom)?.encode()
+    Object { id: id.clone(), schema: value_schema<T>(), fields: [
+        Field { name: "payload", value: .Text(move payload) }
+    ], element: .Some(.Ref), items: links.edges.clone() }
+}
+
+priv fn unpack_value(object: Object) -> str fails { Error } {
+    if object.version != 1 || object.element != .Some(.Ref) || object.fields.len() != 1 ||
+        object.fields[0].name != "payload" { fail .Incompatible }
+    let .Text(payload) = object.fields[0].value else { fail .Malformed }
+    let dom = std.json.Value.parse(payload) ?? fail .Malformed
+    if dom.encode() != payload { fail .Malformed }
+    let links = Links { edges: object.items.clone(), unpack: true }
+    let data = links.visit(move dom)?.encode()
+    if links.next != links.edges.len() { fail .Malformed }
+    move data
+}
+
+priv fn check_value(g: Graph, object: Object) fails { Error } {
+    for codec in g.codecs {
+        if codec.schema == object.schema {
+            let accepts = codec.accepts
+            if !accepts(unpack_value(object)?) { fail .Malformed }
+            return
+        }
+    }
+    fail .Incompatible
+}
+
+/// Insertion registers the value's type. As with ordinary objects, links
+/// may point forward until the graph is encoded.
+pub fn Graph.insert_value<T: std.Json + std.JsonSchema>(mut g: Graph, id: str, value: T) fails { Error } {
+    let object = pack_value(id, value)?
+    g.register_value<T>()
+    g.insert(object)?
+}
+
+pub fn Graph.value<T: std.Json + std.JsonSchema>(g: Graph, id: str) -> T fails { Error } {
+    let i = object_index(g, id) ?? fail .Missing
+    if g.objects[i].schema != value_schema<T>() { fail .Incompatible }
+    std.json.decode<T>(unpack_value(g.objects[i])?) ?? fail .Malformed
+}
+
+/// Replace one value at its existing identity after validating every link.
+pub fn Graph.set_value<T: std.Json + std.JsonSchema>(mut g: Graph, id: str, value: T) fails { Error } {
+    let i = object_index(g, id) ?? fail .Missing
+    let object = pack_value(id, value)?
+    if !same_schema(g.objects[i], object) { fail .Incompatible }
+    check_value(g, object)?
+    for edge in object.items { check_edge(g, edge)? }
+    g.objects[i] = move object
+}
+
+/// Decode with locally trusted types and check existing IDs before publication.
+pub fn Graph.restore(mut g: Graph, data: str) fails { Error } {
+    let candidate = Graph.decode(data, g)?
+    g.check_restore(candidate)?
+    g = move candidate
+}

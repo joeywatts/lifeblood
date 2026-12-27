@@ -1,0 +1,79 @@
+namespace lifeblood
+
+test "resource generations isolate asynchronous replies and keep the last success" {
+    let g = Graph.new()
+    g.insert(Object { id: "map", schema: "terrain", fields: [
+        Field { name: "seed", value: .Number(1) },
+        Field { name: "height", value: .Number(3) },
+        Field { name: "rain", value: .Number(4) }
+    ] })?
+    g.bind("world", "map")?
+    g.insert_binding("sample", Binding { target: "start",
+        captures: [Capture { object: "map", field: "seed" }],
+        contract: Contract { params: [.Number, .Number], result: .Number, native: true } })?
+    let height = Capture { object: "map", field: "height" }
+    let rain = Capture { object: "map", field: "rain" }
+    let r = Resources.new()
+    let before = g.encode()?
+    r.begin(g, 1, "sample", height)?
+    r.begin(g, 2, "sample", rain)?
+    r.begin(g, 3, "sample", height)?
+    assert !r.complete(mut g, 1, .Ok(98))
+    assert !r.cancel(1)
+    assert r.cancel(3)
+    assert !r.cancel(3)
+    assert !r.complete(mut g, 3, .Ok(99))
+    assert r.state(3) == .Some(.Cancelled)
+    assert g.encode()? == before
+    assert r.complete(mut g, 2, .Ok(10))
+    assert !r.complete(mut g, 2, .Ok(11))
+    assert r.state(2) == .Some(.Ready)
+    r.begin(g, 4, "sample", rain)?
+    assert r.complete(mut g, 4, .Err("offline"))
+    assert r.state(4) == .Some(.Failed("offline"))
+    assert !r.complete(mut g, 4, .Ok(12))
+    assert g.read("map", "rain") == .Some(.Number(10))
+    r.begin(g, 5, "sample", rain)?
+    assert r.complete(mut g, 5, .Ok(14))
+    assert g.read("map", "rain") == .Some(.Number(14))
+    r.begin(g, 6, "sample", height)?
+    g.set("map", "seed", .Number(7))?
+    assert !r.complete(mut g, 6, .Ok(42))
+    r.begin(g, 7, "sample", height)?
+    g.set("map", "height", .Number(8))?
+    assert !r.complete(mut g, 7, .Ok(44))
+    assert g.read("map", "height") == .Some(.Number(8))
+    r.begin(g, 8, "sample", height)?
+    r.clear()
+    assert !r.complete(mut g, 8, .Ok(12))
+    assert (try r.begin(g, 8, "sample", height)) is .Err(.Duplicate)
+}
+
+test "resource actions reject pure functions, wrong inputs and synchronous writeback before dispatch" {
+    let g = Graph.new()
+    g.insert(Object { id: "panel", schema: "settings", fields: [
+        Field { name: "size", value: .Number(3) },
+        Field { name: "visible", value: .Flag(true) }
+    ] })?
+    let dest = Capture { object: "panel", field: "size" }
+    let b = Binding { target: "request", captures: [dest.clone()],
+        contract: Contract { params: [.Number, .Number], result: .Number } }
+    g.insert_binding("pure", b)?
+    b.contract.native = true
+    g.insert_binding("good", b)?
+    b.writeback = .Some(0)
+    g.insert_binding("sync", b)?
+    b.writeback = .None
+    b.contract.params = [.Number, .Text]
+    g.insert_binding("wrong", b)?
+    let r = Resources.new()
+    r.begin(g, 1, "good", dest)?
+    for id in ["pure", "sync", "wrong"] {
+        assert (try r.begin(g, 2, id, dest)) is .Err(.Incompatible)
+    }
+    let flag = Capture { object: "panel", field: "visible" }
+    assert (try r.begin(g, 2, "good", flag)) is .Err(.Incompatible)
+    assert r.complete(mut g, 1, .Ok(5))
+    r.begin(g, 2, "good", dest)?
+    assert r.state(2) == .Some(.Pending)
+}

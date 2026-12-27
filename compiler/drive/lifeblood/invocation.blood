@@ -7,6 +7,8 @@ priv struct CallContract {
     priv source: str
     priv key: str
     priv params: str
+    priv parameter_types: Vec<str>
+    priv parameter_names: Vec<str>
     priv args: str
     priv result: str
     priv rows: str
@@ -32,6 +34,7 @@ priv fn call_contract(item: std.text.Pair, ops: Vec<str>, mut proofs: TypeProofs
         propagate = "?"
     }
     let inputs = ""
+    let parameter_types: Vec<str> = []
     let arguments: Vec<str> = []
     for i in 0..params.len() {
         let p = params[i]
@@ -39,12 +42,14 @@ priv fn call_contract(item: std.text.Pair, ops: Vec<str>, mut proofs: TypeProofs
         let arg = "${mode}arg$i"
         let ty = live_slice(src, tree.types[p.ty.index()].span)
         inputs = "$inputs, $arg: $ty"
+        parameter_types.push("$mode$ty")
         arguments.push(arg)
     }
     // Use a fixed parameter name and no defaults in the comparison.
     let key = proof_key(mut proofs, "(lbResultType: $result$inputs)$rows")?
     .Some(CallContract { name: item.before.clone(), source: item.after.clone(), key,
-        params: inputs, args: std.text.join(arguments, ", "), result, rows, propagate })
+        params: inputs, parameter_types, parameter_names: [p.name.clone() for p in params],
+        args: std.text.join(arguments, ", "), result, rows, propagate })
 }
 
 priv fn call_dispatch(contracts: Vec<CallContract>, anchor: str, method: bool) -> str fails { blood.eval.Gap } {

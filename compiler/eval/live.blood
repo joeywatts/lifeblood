@@ -20,6 +20,7 @@ pub fn live_program(move m: compiler.BirModule) -> LiveProgram {
 /// VM results leave their heap as source with symbolic calls and a display
 /// tree. The private tag mapping follows the declaration in drive/lifeblood/guest.
 pub struct LiveResult {
+    pub scalar: Option<lifeblood.Value> = .None
     pub source: str
     pub tree: str
     priv suspended: Vec<LiveContinuation> = []
@@ -187,8 +188,22 @@ priv fn live_edit(h: Heap, v: Val) -> LiveResult fails { Gap } {
     }
 }
 
+/// Only materialized scalars cross the call boundary. The executable owns
+/// the parameter layout. References must be resolved by the image first.
+priv fn live_argument(m: compiler.BirModule, ty: u32, value: lifeblood.Value) -> Val fails { Gap } {
+    let i = eval_unwrap_view_ty(m, ty).to_u64()
+    if i >= m.types.len() { fail Gap { what: "missing live parameter layout" } }
+    match value {
+        .Number(n) => { if m.types[i] is .Scalar(.U64) { return .Bits(n) } }
+        .Flag(b) => { if m.types[i] is .Bool { return .Bool(b) } }
+        .Text(s) => { if m.types[i] is .Str { return .Str { s: s.clone() } } }
+        .Ref(_) => ()
+    }
+    fail Gap { what: "live argument type mismatch" }
+}
+
 /// Advance one entry until a compiler request or completion. Report segment costs.
-pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>, ops: Vec<str>, boolean: bool, general: bool = false, edit_at: Option<u64> = .None) -> (LiveResult, u64, u64) fails { Gap, Trap } {
+pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>, ops: Vec<str>, boolean: bool, general: bool = false, edit_at: Option<u64> = .None, inputs: Vec<lifeblood.Value> = []) -> (LiveResult, u64, u64) fails { Gap, Trap } {
     let entry = eval_module_entry(p.module)?
     let h = heap_new()
     let budget = Budget { max_steps: 100000 }
@@ -200,6 +215,11 @@ pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>,
     let before = p.bc.words.len()
     let args: Vec<Val> = []
     if edit_at is .Some(i) { args.push(.Bits(i)) }
+    if inputs.len() != 0 {
+        let params = p.module.functions[entry.to_u64()].function.params
+        if params.len() != inputs.len() || edit_at is .Some(_) || !p.resume.is_empty() { fail Gap { what: "live argument count" } }
+        for i in 0..inputs.len() { args.push(live_argument(p.module, params[i].ty, inputs[i])?) }
+    }
     p.bridge.pending = .None
     let start = 0u64
     let result = if p.resume.len() != 0 {
@@ -239,6 +259,14 @@ pub fn live_value(mut p: LiveProgram, code: bool, expand: bool, slots: Vec<str>,
     } else {
         let n = eval_bits(result.value)?
         LiveResult { source: "${n}u64", tree: "$n" }
+    }
+    if general && !code {
+        value.scalar = match result.value {
+            .Bool(b) => .Some(.Flag(b))
+            .Bits(n) if p.module.types[p.module.functions[entry.to_u64()].function.return_type.to_u64()] is .Scalar(.U64) => .Some(.Number(n))
+            .Str { s, .. } => .Some(.Text(s.clone()))
+            _ => .None
+        }
     }
     (move value, p.bc.words.len() - before, result.steps - start)
 }

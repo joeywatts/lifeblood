@@ -219,3 +219,9 @@ The combined focused suite passed 107 tests (97 executed, 10 cached) on the deve
 ```sh
 blood test --dev compiler/drive/lifeblood/*_tests.blood pkg/lifeblood/*_tests.blood apps/lifeblood-guard/main_tests.blood compiler/eval/live_resume_tests.blood compiler/eval/trace_tests.blood compiler/eval/value_gc_tests.blood
 ```
+
+## M21 · Browser feasibility
+
+Built three release Wasm modules from the integrated compiler and package sources in a reduced workspace. [Browser study and reproduction](browser.md). All five fresh Chromium processes verified execution, invalid source rejection, damaged store page rejection, pixel equality on reopening a saved fork, the stamp limit and invalid saved data. The medians of 1,000-call warm means were 32.7 µs for the VM brush, 48.6 µs for parsing and resolution, and 90.4 µs for the forest. The VM module was 1,699,436 bytes uncompressed.
+
+Go for fixed trusted publications. Defer local Blood editing until a browser session can persist compiler state and check edits. The browser example stores a deterministic stamp count. The native host demonstrates actual saved closures and code transfer. All roadmap milestones through M21 now have scoped prototype evidence. Strict Kaizen passed against M13. No full workspace ratchet was run.

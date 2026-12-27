@@ -173,3 +173,9 @@ The package uses a flat object table with linear lookup and a canonical JSON rec
 [Contract and two-process verification](closures.md). Five isolated package tests passed with `blood test .` on a copy of pkg/lifeblood, followed by `blood check .` and `blood lint .` with zero findings. The runtime case covers edits, denied access, provider replacement, escaping borrows, shared state and rejection of a missing target on restore.
 
 Each call prepares a temporary entry. The supported environment exposes one mutable u64 slot. Next, track dependent reads so updating a brush invalidates a preview without repeating a stroke.
+
+## M19 · Portable image fragments
+
+[Transfer contract and restart commands](fragments.md). Seven isolated package tests passed on Blood 0.0.23 (#304e45c1) with `blood test .` on a copy of pkg/lifeblood. `blood check .` and `blood lint .` passed with zero findings. The graph cases exercise shared captures, cycles, prefixed identities, schema conflicts and missing edges. The compiler test exercises transitive helper and type selection, provider denial, conflict rollback and independent copies.
+
+Transfer checks a reduced program before publication. It supports static declarations and the M16 service contract. A dynamic lookup can depend on arbitrary session content and remains outside the portable subset. The next boundary is enforcing host authorization and resource limits for unfamiliar files.

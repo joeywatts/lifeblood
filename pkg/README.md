@@ -126,6 +126,7 @@ Gzip, Deflate and Zstandard are in `std.compress`.
 - `blood_core`: shared types for assets, snapshots and caches
 - `git` (early): reads a local Git repository: index, objects, refs, history, diffs and status
 - `jni` (early): Java Native Interface bindings
+- `lifeblood` (early): persistent object graphs and read-only reactive views for trusted local documents
 - `log`: where `std.Log` output goes: stderr, files or memory
 - `log.otlp`: sends `std.Log` output to an OpenTelemetry collector
 - `lua` (early): sandboxed Lua 5.1 interpreter

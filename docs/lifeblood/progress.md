@@ -178,11 +178,15 @@ Integrated M14 and M15. All 30 graph, runtime and image tests passed (29 execute
 
 Each call prepares a temporary entry. The supported environment exposes one mutable u64 slot. Next, track dependent reads so updating a brush invalidates a preview without repeating a stroke.
 
+The integrated compiler and package closure tests passed (3 executed). The host brush save and resume commands ran in separate processes, showing colors 0 then 1 and 2 with the next position back at 0.
+
 ## M17 · Reactive views
 
 The [headless BFM check](views.md) changed width from 3 to 7. After three refresh passes the preview and label had each evaluated twice, the shared width twice and the independent color once. The encoded painting stayed byte-identical across refreshes. Tests also covered conditional read replacement, cycle recovery, missing and mistyped inputs, root rebinding and restored graphs.
 
 Blood 0.0.23 (#304e45c1) ran all six tests in a fresh standalone copy of the M15 and M17 package files with `blood test .`. All passed uncached. `blood check .` passed and `blood lint .` reported zero findings. Views are host projections with on-demand validation. The next case is bounded inspection of a brush with a back edge to its painting.
+
+With the M16 captures integrated, the standalone package passed all eight tests, check and lint.
 
 ## M18 · Object inspection
 

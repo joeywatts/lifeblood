@@ -194,6 +194,8 @@ With the M16 captures integrated, the standalone package passed all eight tests,
 
 Inspection budgets count headers and slots. An edit copies the graph and validates a checkpoint. Next, transfer one used brush into another image without bringing along unrelated roots or grants.
 
+The integrated host passed brush save, resume and inspect in three processes. Inspection printed the current brush definition and changed palette.color to 2. The marker drew that color and advanced to 0.
+
 ## M19 · Portable image fragments
 
 [Transfer contract and restart commands](fragments.md). Seven isolated package tests passed on Blood 0.0.23 (#304e45c1) with `blood test .` on a copy of pkg/lifeblood. `blood check .` and `blood lint .` passed with zero findings. The graph cases exercise shared captures, cycles, prefixed identities, schema conflicts and missing edges. The compiler test exercises transitive helper and type selection, provider denial, conflict rollback and independent copies.

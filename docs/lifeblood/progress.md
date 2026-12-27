@@ -249,3 +249,7 @@ Go for fixed trusted publications. Defer local Blood editing until a browser ses
 ## M27
 
 [Reactive functions](reactive.md) tracked conditional field and nested view reads, invalidated on helper edits and used zero VM steps on a cache hit. Cycle recovery and drawing denial passed.
+
+## M28
+
+[Resources](resources.md) tested explicit action delivery, authorization, retry and late replies after cancellation. The host drives completion and must stop any underlying external work. The combined native suite passed 70/70 with `blood test --dev --show-output compiler/drive/lifeblood/*_tests.blood pkg/lifeblood/*_tests.blood compiler/eval/live_resume_tests.blood`.

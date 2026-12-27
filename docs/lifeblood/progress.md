@@ -201,3 +201,5 @@ The integrated host passed brush save, resume and inspect in three processes. In
 [Transfer contract and restart commands](fragments.md). Seven isolated package tests passed on Blood 0.0.23 (#304e45c1) with `blood test .` on a copy of pkg/lifeblood. `blood check .` and `blood lint .` passed with zero findings. The graph cases exercise shared captures, cycles, prefixed identities, schema conflicts and missing edges. The compiler test exercises transitive helper and type selection, provider denial, conflict rollback and independent copies.
 
 Transfer checks a reduced program before publication. It supports static declarations and the M16 service contract. A dynamic lookup can depend on arbitrary session content and remains outside the portable subset. The next boundary is enforcing host authorization and resource limits for unfamiliar files.
+
+Integrated M16–M19 verification passed all 15 focused tests, including the compiler inspection and fragment cases. All 12 package tests also ran separately with check and lint clean. Five fresh host processes verified save, resume, inspection, export and import. The imported pen drew color 1 and advanced to 2.

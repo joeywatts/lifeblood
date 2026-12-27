@@ -23,11 +23,10 @@ priv fn check_binding(image: LiveImage, b: lifeblood.Binding) -> CallContract fa
     move target
 }
 
-priv fn bind_function(image: LiveImage, mut objects: lifeblood.Graph, id: str, target: str,
-    captures: Vec<lifeblood.Capture>, writeback: Option<u64> = .None) fails { blood.eval.Gap } {
+priv fn function_binding(image: LiveImage, target: str, captures: Vec<lifeblood.Capture>,
+    writeback: Option<u64>) -> lifeblood.Binding fails { blood.eval.Gap } {
     let contract = binding_contract(binding_target(image, target)?)?
-    let b = lifeblood.Binding { target: target.clone(), captures: captures.clone(), contract, writeback }
-    objects.insert_binding(id, b) ?? fail live_error("invalid binding identity, captures or writeback")
+    lifeblood.Binding { target: target.clone(), captures: captures.clone(), contract, writeback }
 }
 
 /// Bind the leading parameters of a checked declaration to graph fields.
@@ -35,15 +34,18 @@ priv fn bind_function(image: LiveImage, mut objects: lifeblood.Graph, id: str, t
 pub fn LiveSession.bind_function(mut s: LiveSession, id: str, target: str,
     captures: Vec<lifeblood.Capture>, writeback: Option<u64> = .None) fails { LiveFault } {
     if s.dir == "" { fail LiveFault { message: "closed session" } }
-    try { bind_function(s.image, mut s.objects, id, target, captures, writeback)? } catch {
+    let b = try { function_binding(s.image, target, captures, writeback)? } catch {
         blood.eval.Gap { what } => fail LiveFault { message: what.clone() }
     }
+    s.objects.insert_binding(id, b) ?? fail LiveFault { message: "invalid binding identity, captures or writeback" }
 }
 
 priv struct PreparedCall {
     priv target: str
     priv contract: lifeblood.Contract
     priv program: blood.eval.LiveProgram
+    priv active: bool = false
+    priv observation: Option<ViewObservation> = .None
 }
 
 /// Only the checked declaration supplies source. All input values travel
@@ -57,14 +59,19 @@ priv fn prepare_function(mut s: LiveSession, b: lifeblood.Binding, mut stats: Li
     }
     stats.issue = .Check
     let c = check_binding(s.image, b)?
+    prepare_checked(mut s, c, b.contract, mut stats)?
+}
+
+priv fn prepare_checked(mut s: LiveSession, c: CallContract, contract: lifeblood.Contract, mut stats: LiveMetrics) -> u64
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
     let draft = s.image.clone()
     let params = if c.params == "" { "" } else { c.params[2..c.params.len].clone() }
     let call = "${c.name}(${c.args})"
-    if b.contract.native { call = "provide { LiveNative } { $call }" }
+    if contract.native { call = "provide { LiveNative } { $call }" }
     draft.scratch = "fn cell($params) -> ${c.result} { $call }"
     let p = live_prepare(mut s, draft, mut stats)?
-    if b.contract.native { p.enable_requests([]) }
-    s.prepared.push(PreparedCall { target: b.target.clone(), contract: b.contract.clone(), program: move p })
+    if contract.native { p.enable_requests([]) }
+    s.prepared.push(PreparedCall { target: c.name.clone(), contract: contract.clone(), program: move p })
     s.prepared.len() - 1
 }
 

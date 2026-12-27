@@ -159,6 +159,7 @@ priv fn arena_command(mut s: LiveSession, input: str, mut stats: LiveMetrics) ->
         let _ = live_function(mut draft, "fn $dest${split.after}")?
         reply = "defined $dest"
     }
+    check_closures(draft, s.objects, .None, true)?
     let checked = live_prepare(mut s, draft, mut stats)?
     s.last = [move checked]
     publish_image(mut s, move draft)

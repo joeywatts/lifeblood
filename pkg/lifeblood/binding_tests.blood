@@ -43,3 +43,30 @@ test "invalid captures and writebacks leave no binding" {
     assert (try g.insert_binding("a", b)).is_err()
     assert g.get("a") is .None
 }
+
+test "binding migration preserves the callable contract and every existing edge" {
+    let g = Graph.new()
+    g.insert(Object { id: "state", schema: "count", fields: [
+        Field { name: "n", value: .Number(3) }, Field { name: "step", value: .Number(10) }
+    ] })?
+    let n = Capture { object: "state", field: "n" }
+    let step = Capture { object: "state", field: "step" }
+    let b = Binding { target: "tick", captures: [n.clone()],
+        contract: Contract { params: [.Number, .Flag], result: .Number }, writeback: .Some(0) }
+    g.insert_binding("tick", b)?
+    g.bind("tick", "tick")?
+    let before = g.encode()?
+    b.captures = [step.clone(), n.clone()]
+    b.contract.params = [.Number, .Number, .Flag]
+    assert (try g.migrate_binding("tick", b)).is_err()
+    b.captures = [n.clone(), step.clone()]
+    b.contract.native = true
+    assert (try g.migrate_binding("tick", b)).is_err()
+    b.contract.native = false
+    b.contract.params = [.Number, .Number, .Number]
+    assert (try g.migrate_binding("tick", b)).is_err()
+    assert g.encode()? == before
+    b.contract.params = [.Number, .Number, .Flag]
+    g.migrate_binding("tick", b)?
+    assert g.inputs(g.binding("tick")?, [.Flag(true)])? == [.Number(3), .Number(10), .Flag(true)]
+}

@@ -17,8 +17,12 @@ test "typed environments preserve projected records and reject incompatible targ
         assert (try s.bind_function("a", "label", [flag.clone()], .Some(0))).is_err()
         s.bind_function("a", "label", [flag.clone(), name.clone()], .Some(1))?
         s.bind_function("b", "visible", [flag.clone()], .Some(0))?
+        // An unrooted binding can already be called by its host.
+        assert s.submit("bad", "fn visible(on: bool, n: u64) -> u64 { n }").outcome is .Error { .. }
         for id in ["a", "b"] { s.objects.bind(id, id)? }
         let saved = s.snapshot()?
+        assert s.submit("bad", "fn visible(on: bool, n: u64) -> bool needs { LiveHost } { on }").outcome is .Error { .. }
+        assert s.snapshot()? == saved
         let t = LiveSession.create()?
         defer t.close()
         assert t.restore("good", saved).outcome is .Restored

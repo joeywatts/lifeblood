@@ -1,0 +1,90 @@
+namespace blood.drive
+
+/// Lives with the prepared target, so publication also retires all results
+/// that could depend on a changed helper or dispatch table.
+priv struct ViewObservation {
+    priv reads: lifeblood.ViewReads
+    priv result: u64
+}
+
+priv fn check_view(contract: lifeblood.Contract) fails { blood.eval.Gap } {
+    if !contract.params.is_empty() || !(contract.result is .Number) {
+        fail live_error("expected view () -> u64")
+    }
+}
+
+priv fn prepare_view(mut s: LiveSession, name: str, mut stats: LiveMetrics) -> u64
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
+    stats.issue = .Check
+    for i in 0..s.prepared.len() {
+        if s.prepared[i].target != name { continue }
+        check_view(s.prepared[i].contract)?
+        return i
+    }
+    let c = binding_target(s.image, name)?
+    let contract = binding_contract(c)?
+    check_view(contract)?
+    prepare_checked(mut s, c, contract, mut stats)?
+}
+
+/// This is the entire request provider for refresh. Never forward to
+/// LiveHost, even when a provider has been granted to the caller.
+priv fn view_request(mut s: LiveSession, request: blood.eval.LiveRequest, mut reads: lifeblood.ViewReads, mut stats: LiveMetrics) -> u64
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.eval.Trap } {
+    let empty = blood.eval.LiveArgs {}
+    if !(request.action is .Native) || request.args != empty {
+        fail live_error("unauthorized view request")
+    }
+    let parts = request.term.split("/")
+    if parts.len() == 2 && parts[0] == "view" {
+        return refresh_view(mut s, parts[1], mut reads, mut stats)?
+    }
+    if parts.len() == 3 && parts[0] == "read" {
+        let value = reads.field(s.objects, parts[1], parts[2]) ?? fail live_error("missing view field")
+        match value {
+            .Number(n) => return n
+            .Flag(on) => return if on { 1 } else { 0 }
+            .Text(_) | .Ref(_) => fail live_error("expected numeric or flag field")
+        }
+    }
+    fail live_error("unauthorized view request")
+}
+
+priv fn refresh_view(mut s: LiveSession, name: str, mut parent: lifeblood.ViewReads, mut stats: LiveMetrics) -> u64
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.eval.Trap } {
+    let i = prepare_view(mut s, name, mut stats)?
+    stats.issue = .Evaluation
+    if s.prepared[i].active { fail live_error("view cycle at $name") }
+    if s.prepared[i].observation is .Some(previous) {
+        if previous.reads.current(s.objects) {
+            parent.extend(previous.reads)
+            return previous.result
+        }
+    }
+    // Nested calls can append programs. Keep only an index across a yield.
+    s.prepared[i].active = true
+    defer s.prepared[i].active = false
+    defer s.prepared[i].program.discard_run()
+    let reads = lifeblood.ViewReads.new()
+    loop {
+        let (value, words, steps) = blood.eval.live_value(mut s.prepared[i].program, false, false, [], [], false, true)?
+        stats.steps += steps
+        stats.words += words
+        let .Some(request) = value.request else {
+            let .Some(.Number(result)) = value.scalar else { fail live_error("expected numeric view result") }
+            parent.extend(reads)
+            s.prepared[i].observation = .Some(ViewObservation { reads, result })
+            return result
+        }
+        let answer = view_request(mut s, request, mut reads, mut stats)?
+        s.prepared[i].program.resume_native(move value, answer)?
+        stats.resumes += 1
+    }
+}
+
+/// Pull a zero-argument checked function. Unchanged results need zero VM
+/// steps. No host action is available and the rerun entry stays intact.
+pub fn LiveSession.refresh(mut s: LiveSession, name: str) -> LiveReport
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
+    provide { DeniedLiveHost } { session_report(mut s, .Refresh, name, name) }
+}

@@ -31,10 +31,10 @@ priv fn closure_target(image: LiveImage, name: str) -> CallContract fails { bloo
     move c
 }
 
-priv fn check_closures(image: LiveImage, objects: lifeblood.Graph, extra: Option<str> = .None) fails { blood.eval.Gap } {
-    let closures = objects.closures(extra) ?? fail live_error("invalid captured environment")
+priv fn check_closures(image: LiveImage, objects: lifeblood.Graph, extra: Option<str> = .None, resident: bool = false) fails { blood.eval.Gap } {
+    let closures = objects.closures(extra, resident) ?? fail live_error("invalid captured environment")
     for c in closures { let _ = closure_target(image, c.target)? }
-    let bindings = objects.bindings(extra) ?? fail live_error("invalid typed environment")
+    let bindings = objects.bindings(extra, resident) ?? fail live_error("invalid typed environment")
     for b in bindings { let _ = check_binding(image, b)? }
 }
 

@@ -32,10 +32,25 @@ priv fn Input.read(input: Input, graph: Graph) -> Value fails { Views.Error } {
 @derive(Eq)
 priv struct Observation { priv input: Input, priv value: Value }
 
+/// Observations for one successful computation, including nested views.
+pub struct ViewReads { priv entries: Vec<Observation> = [] }
+
+pub fn ViewReads.new() -> ViewReads { ViewReads {} }
+
+pub fn ViewReads.extend(mut reads: ViewReads, child: ViewReads) {
+    for read in child.entries {
+        if !reads.entries.contains(read) { reads.entries.push(read.clone()) }
+    }
+}
+
+pub fn ViewReads.field(mut reads: ViewReads, graph: Graph, id: str, field: str) -> Value fails { Views.Error } {
+    observe(mut reads, graph, .Field(id.clone(), field.clone()))?
+}
+
 priv struct Projection {
     priv name: str
     priv source: View
-    priv reads: Vec<Observation> = []
+    priv reads: ViewReads = ViewReads.new()
     priv result: Option<Value> = .None
     priv active: bool = false
     priv evaluations: u64 = 0
@@ -66,35 +81,33 @@ pub fn Views.evaluations(views: Views, name: str) -> Option<u64> {
     .Some(views.entries[i].evaluations)
 }
 
-priv fn current(reads: Vec<Observation>, graph: Graph) -> bool {
-    for read in reads {
+pub fn ViewReads.current(reads: ViewReads, graph: Graph) -> bool {
+    for read in reads.entries {
         let value = read.input.read(graph) ?? return false
         if value != read.value { return false }
     }
     true
 }
 
-priv fn observe(mut reads: Vec<Observation>, graph: Graph, move input: Input) -> Value fails { Views.Error } {
+priv fn observe(mut reads: ViewReads, graph: Graph, move input: Input) -> Value fails { Views.Error } {
     let value = input.read(graph)?
-    reads.push(Observation { input, value: value.clone() })
+    reads.entries.push(Observation { input, value: value.clone() })
     move value
 }
 
-priv fn Views.dependency(mut views: Views, graph: Graph, name: str, mut reads: Vec<Observation>) -> Value fails { Views.Error } {
+priv fn Views.dependency(mut views: Views, graph: Graph, name: str, mut reads: ViewReads) -> Value fails { Views.Error } {
     let value = views.refresh(graph, name)?
     let i = views.index(name) ?? fail .Missing(name.clone())
-    for read in views.entries[i].reads {
-        if !reads.contains(read) { reads.push(read.clone()) }
-    }
+    reads.extend(views.entries[i].reads)
     move value
 }
 
-priv fn Views.evaluate(mut views: Views, graph: Graph, source: View, mut reads: Vec<Observation>) -> Value fails { Views.Error } {
+priv fn Views.evaluate(mut views: Views, graph: Graph, source: View, mut reads: ViewReads) -> Value fails { Views.Error } {
     match source {
         .Root(name) => observe(mut reads, graph, .Root(name.clone()))?
         .Field(parent, field) => {
             let .Ref(id) = views.dependency(graph, parent, mut reads)? else { fail .WrongKind(parent.clone()) }
-            observe(mut reads, graph, .Field(id.clone(), field.clone()))?
+            reads.field(graph, id, field)?
         }
         .Length(parent) => {
             let .Ref(id) = views.dependency(graph, parent, mut reads)? else { fail .WrongKind(parent.clone()) }
@@ -122,12 +135,12 @@ pub fn Views.refresh(mut views: Views, graph: Graph, name: str) -> Value fails {
     let i = views.index(name) ?? fail .Missing(name.clone())
     if views.entries[i].active { fail .Cycle(name.clone()) }
     if views.entries[i].result is .Some(value) {
-        if current(views.entries[i].reads, graph) { return value.clone() }
+        if views.entries[i].reads.current(graph) { return value.clone() }
     }
     views.entries[i].active = true
     defer views.entries[i].active = false
     let source = views.entries[i].source.clone()
-    let reads: Vec<Observation> = []
+    let reads: ViewReads = ViewReads.new()
     let result = views.evaluate(graph, source, mut reads)?
     views.entries[i].result = .Some(result.clone())
     views.entries[i].reads = move reads

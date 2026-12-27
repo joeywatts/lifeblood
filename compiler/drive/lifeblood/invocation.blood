@@ -8,6 +8,7 @@ priv struct CallContract {
     priv key: str
     priv params: str
     priv parameter_types: Vec<str>
+    priv parameter_names: Vec<str>
     priv args: str
     priv result: str
     priv rows: str
@@ -47,7 +48,8 @@ priv fn call_contract(item: std.text.Pair, ops: Vec<str>, mut proofs: TypeProofs
     // Use a fixed parameter name and no defaults in the comparison.
     let key = proof_key(mut proofs, "(lbResultType: $result$inputs)$rows")?
     .Some(CallContract { name: item.before.clone(), source: item.after.clone(), key,
-        params: inputs, parameter_types, args: std.text.join(arguments, ", "), result, rows, propagate })
+        params: inputs, parameter_types, parameter_names: [p.name.clone() for p in params],
+        args: std.text.join(arguments, ", "), result, rows, propagate })
 }
 
 priv fn call_dispatch(contracts: Vec<CallContract>, anchor: str, method: bool) -> str fails { blood.eval.Gap } {

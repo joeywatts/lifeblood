@@ -1,0 +1,23 @@
+namespace blood.drive
+
+test "independent embedded sessions preserve the checked entry and materialized values" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let a = LiveSession.create()?
+        defer a.close()
+        let b = LiveSession.create()?
+        defer b.close()
+        assert a.submit("a/one", "fn adjust(x: u64) -> u64 { x + 2 }").outcome is .Defined(_)
+        assert b.submit("b/one", "fn adjust(x: u64) -> u64 { x + 9 }").outcome is .Defined(_)
+        assert a.submit("a/save", "let saved = adjust(40)").outcome is .Number(42)
+        assert a.submit("a/use", "adjust(40)").outcome is .Number(42)
+        assert a.submit("a/one", "fn adjust(x: u64) -> u64 {\n    x + 3\n}").outcome is .Defined(_)
+        let warm = a.rerun()
+        assert warm.outcome is .Number(43) && warm.metrics.checks == 0 && warm.source_id == "a/use"
+        assert b.submit("b/use", "adjust(40)").outcome is .Number(49)
+        let bad = a.submit("a/bad", "fn adjust(x: u64) -> u64 { true }")
+        assert bad.source_id == "a/bad" && bad.outcome is .Error { kind: .Check, .. }
+        assert a.rerun().outcome is .Number(43)
+        assert a.submit("a/trap", "let saved = 1u64 / 0u64").outcome is .Error { kind: .Trap, .. }
+        assert a.submit("a/read", "saved").outcome is .Number(42)
+    }
+}

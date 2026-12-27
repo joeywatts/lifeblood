@@ -162,6 +162,8 @@ Next is M14. Exercise a typed native provider with structured inputs, a recordin
 
 On Blood 0.0.23 (#304e45c1) with Clang 19, the three existing runtime tests passed with `blood test --db /tmp/lifeblood-m2-db compiler/drive/lifeblood/runtime_tests.blood`. The new direct case runs with `blood test --dev -k 'editable brush' compiler/drive/lifeblood/runtime_tests.blood`.
 
+The dedicated editable brush case passed (1 executed) after fixing the test to consume its linear recording mutex even on failure. The test checks provider substitution, cleanup, failure, repeated calls and default denial after restore.
+
 ## M15 · Named persistent objects
 
 [Object contract and restart procedure](objects.md). Ran `blood test .`, `blood check .` and `blood lint .` on an isolated copy of pkg/lifeblood. Three package tests passed. A separate harness exercised the host painting round trip and public constructor from a second namespace. The full host save and restore commands exercise the same graph alongside the prepared M13 entry.

@@ -1,6 +1,6 @@
 # Blood Flavored Markdown
 
-**Application proposal.** BFM is a native Markdown editor and viewer written in Blood. Each live document has its own Lifeblood image. The first release targets trusted local documents. The syntax and APIs below are design sketches. The [M13 host](embedding.md) can run trusted Blood submissions. The document syntax, drawing provider and widgets below remain future work.
+**Application proposal.** BFM is a native Markdown editor and viewer written in Blood. Each live document has its own Lifeblood image. The first release targets trusted local documents. The syntax and APIs below are design sketches. The [native host](embedding.md) runs trusted Blood submissions and records drawing calls. The [brush example](closures.md) persists a shared color position. The document syntax and widgets below remain future work.
 
 ## The first document is its own paint tutorial
 

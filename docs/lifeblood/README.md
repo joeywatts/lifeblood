@@ -1,8 +1,27 @@
 # Lifeblood
 
 [Roadmap](roadmap.md) · [M13 embedding guide](embedding.md) · [M13 acceptance criteria](m13.md) · [Blood Flavored Markdown](bfm.md)
+[Native calls](embedding.md) · [Persistent objects](objects.md) · [Closures](closures.md) · [Reactive views](views.md) · [Inspection](inspection.md) · [Fragments](fragments.md) · [Linux execution guard](guard.md) · [Browser study](browser.md)
+
 
 Proposed direction for the fork · [First milestone and handoff](milestone.md) · [Build and run](running.md) · [Progress](progress.md) · [M2 expressions and macros](expressions.md) · [M3 typed quotes](typed.md) · [M4 general templates](templates.md) · [M5 typed arenas](arena.md) · [M6 guest reflection](replay.md) · [M7 resumable calls](resume.md) · [M8 live definitions](definitions.md) · [M9 typed function references](references.md) · [M10 runtime signatures](signatures.md) · [M11 resolved types and effectful calls](effects.md) · [M12 first-class effectful handles](handles.md)
+
+## Try a brush across processes
+
+With the [Blood toolchain](running.md) on Linux, run from the repository root. Each command starts a fresh process. Use your own trusted examples.
+
+```sh
+d=$(mktemp -d)
+blood load --stage-only .
+blood build --dev lifeblood_host.main -o "$d/host"
+"$d/host" brush save "$d/brush.image"
+"$d/host" brush resume "$d/brush.image"
+"$d/host" brush inspect "$d/brush.image"
+"$d/host" brush export "$d/pen.fragment"
+"$d/host" brush import "$d/pen.fragment"
+```
+
+Save draws color 0 and checkpoints two tools with a shared palette. Resume draws colors 1 and 2. Inspect independently reopens the original checkpoint, prints the brush definition, sets the color to 2 and uses the marker to check the edit. Neither operation overwrites the file. Export creates a separate example with a used pen and saves just its dependencies. Import draws color 1 in a blank session using a new provider.
 
 Lifeblood explores a live, image-based Blood environment. Keep the compiler running. Edit a definition while its callers exist. Inspect the result, recover from a bad edit, close the process and come back to the same work. Preserve Blood's checking, ownership and effect rules throughout.
 

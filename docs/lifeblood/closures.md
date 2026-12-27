@@ -4,10 +4,10 @@ The [restart host](../../apps/lifeblood-host/closure.blood) gives a pen and a ma
 
 ```sh
 blood test pkg/lifeblood/closure_tests.blood compiler/drive/lifeblood/closure_tests.blood
-blood build --dev lifeblood_host.closure_main -o /tmp/lifeblood-closure
+blood build --dev lifeblood_host.main -o /tmp/lifeblood-closure
 dir=$(mktemp -d)
-/tmp/lifeblood-closure save "$dir/brush.image"
-/tmp/lifeblood-closure resume "$dir/brush.image"
+/tmp/lifeblood-closure brush save "$dir/brush.image"
+/tmp/lifeblood-closure brush resume "$dir/brush.image"
 ```
 
 Save draws color 0 through the pen. Resume opens the image in a new process, expects color 1 through the marker and color 2 through the pen, and checks that the position wraps to 0. Each call binds a fresh provider that verifies the guest's draw request.

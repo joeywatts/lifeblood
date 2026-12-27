@@ -40,19 +40,16 @@ priv fn sequence(mode: str, path: str)
     }
 }
 
-pub fn closure_main() -> u8 {
-    provide { std.sys.SystemEnv, std.os.Libc, std.sys.SystemProcess, std.sys.SystemFs, std.sys.SystemStdio } {
-        let args = std.os.args()
-        if args.len() != 2 || (args[0] != "save" && args[0] != "resume") {
-            std.sys.Stdio.eprintln("usage: lifeblood-closure save|resume PATH")
-            return 2
-        }
-        try {
-            sequence(args[0], args[1])?
-            0u8
-        } catch {
-            blood.drive.LiveFault { message } => { std.sys.Stdio.eprintln(message); 1u8 }
-            _ => { std.sys.Stdio.eprintln("graph or I/O failure"); 1u8 }
-        }
+priv fn closure_main(args: Vec<str>) -> u8 needs { std.os.Libc, std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+    if args.len() != 2 || (args[0] != "save" && args[0] != "resume") {
+        std.sys.Stdio.eprintln("usage: lifeblood-host brush save|resume PATH")
+        return 2
+    }
+    try {
+        sequence(args[0], args[1])?
+        0u8
+    } catch {
+        blood.drive.LiveFault { message } => { std.sys.Stdio.eprintln(message); 1u8 }
+        _ => { std.sys.Stdio.eprintln("graph or I/O failure"); 1u8 }
     }
 }

@@ -28,7 +28,7 @@ priv fn fragment_image(mut s: LiveSession, source: LiveImage, closures: Vec<life
     let calls = "provide { LiveNative } {\n"
     let targets: Set<str> = Set.new()
     for closure in closures {
-        let name = closure_target(source, closure.target)?
+        let name = (closure_target(source, closure.target)?).name
         if targets.insert(name.clone()) { calls.push("let _ = $name(0u64, 0u64)\n") }
     }
     calls.push("0u64\n}")
@@ -98,9 +98,7 @@ priv fn merge_fragment(mut s: LiveSession, data: str, prefix: str)
         }
         live_put(mut image.functions, item.before, item.after)?
     }
-    check_closures(image, objects)?
-    let graph = object_record(objects) ?? fail live_error("invalid merged graph")
-    if live_encode(image, LIVE_HEADER, graph).len > LIVE_LIMIT { fail live_error("merged image too large") }
+    let _ = validated_snapshot(image, objects, .None) ?? fail live_error("invalid merged image")
     let stats = LiveMetrics {}
     let checked = live_prepare(mut s, image, mut stats)?
     s.image = move image

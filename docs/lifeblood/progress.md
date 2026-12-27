@@ -174,6 +174,12 @@ The package uses a flat object table with linear lookup and a canonical JSON rec
 
 Each call prepares a temporary entry. The supported environment exposes one mutable u64 slot. Next, track dependent reads so updating a brush invalidates a preview without repeating a stroke.
 
+## M18 · Object inspection
+
+[Inspector contract and restart example](inspection.md). Seven tests passed with `blood test .` on an isolated copy of pkg/lifeblood. `blood check .` and `blood lint .` passed with zero findings. Tests cover cycle and alias classification, closure inspection after restore, dangling links, depth and slot budgets. The session test exercises failed edits, navigation after a definition change and invocation after restore.
+
+Inspection budgets count headers and slots. An edit copies the graph and validates a checkpoint. Next, transfer one used brush into another image without bringing along unrelated roots or grants.
+
 ## M19 · Portable image fragments
 
 [Transfer contract and restart commands](fragments.md). Seven isolated package tests passed on Blood 0.0.23 (#304e45c1) with `blood test .` on a copy of pkg/lifeblood. `blood check .` and `blood lint .` passed with zero findings. The graph cases exercise shared captures, cycles, prefixed identities, schema conflicts and missing edges. The compiler test exercises transitive helper and type selection, provider denial, conflict rollback and independent copies.

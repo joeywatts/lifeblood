@@ -2,7 +2,9 @@
 
 **Application proposal.** BFM is a native Markdown editor and viewer written in Blood. Each live document has its own Lifeblood image. The first release targets trusted local documents. The syntax and APIs below are design sketches. The [native host](embedding.md) runs trusted Blood submissions and records drawing calls. The [brush example](closures.md) persists a shared color position. The document syntax and widgets below remain future work.
 
-## The first document is its own paint tutorial
+## Earlier paint sketch
+
+The [first document](phase2.md) now explores noise, terrain and biomes. This paint sketch remains a reference for event handling.
 
 Open `painting.blood.md` in a split source editor and rendered preview. The reader draws a line, changes the brush function in the tutorial and draws another. The first line stays exactly as drawn. Close the application, start a fresh process and continue with the modified brush. A brush that cycles colors must resume with the next color.
 

@@ -1,5 +1,6 @@
 # Lifeblood roadmap after M12
 
+See [M22–M31](phase2.md) for the next milestones and the editable noise and terrain notebook.
 **Milestone evidence.** Follow the links below for the scope and verification of each prototype. [Blood Flavored Markdown](bfm.md) remains a proposed application. The native examples exercise its runtime requirements headlessly.
 
 The demonstration we want is a paint tutorial that contains its own working paint application. Draw a stroke, edit the brush implementation, keep drawing, close the process and reopen the document. The next stroke must use the edited brush and continue its state. Existing strokes must remain unchanged. A later milestone lets a reader copy that particular brush into another document.

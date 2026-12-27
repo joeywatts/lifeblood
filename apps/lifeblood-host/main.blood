@@ -50,6 +50,7 @@ priv fn demo(path: str) needs { std.sys.Fs, std.sys.Process, std.os.Libc, std.sy
     let _ = a.submit("A/contract", "handle Adjust(x: u64) -> u64")
     let _ = a.submit("A/bind", "let .Found(held) = Adjust.resolve(\"adjust\")")
     expect_number(a.submit("A/call", "held.call(40)"), 43)?
+    paint(mut a.objects) ?? fail blood.drive.LiveFault { message: "save painting" }
     std.sys.Fs.write_atomic(path, a.snapshot()?)?
     std.os.print("saved A=43 saved_value=42 B=49\n")?
 }
@@ -65,6 +66,7 @@ priv fn reopen(path: str) needs { std.sys.Fs, std.sys.Process, std.os.Libc }
         fail blood.drive.LiveFault { message: "truncated image accepted" }
     }
     expect_number(a.rerun(), 43)?
+    inspect_painting(mut a.objects) ?? fail blood.drive.LiveFault { message: "restore painting" }
     expect_number(a.submit("A/value", "saved"), 42)?
     expect_number(a.submit("A/result", "adjust(40)"), 43)?
     std.os.print("restored held=43 saved_value=42 adjust=43\n")?

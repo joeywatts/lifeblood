@@ -16,3 +16,38 @@ test "graph keeps aliases, cycles and mutable collections" {
     assert copy.read(copy.root("shared") ?? "", "width") == .Some(.Number(5))
     assert g.read("a", "width") == .Some(.Number(3))
 }
+
+test "graph rejects dangling edges, ambiguous keys and malformed records" {
+    let g = Graph {}
+    g.insert(Object { id: "x", schema: "pointer", fields: [Field { name: "next", value: .Ref("y") }] })?
+    g.bind("start", "x")?
+    assert (try g.encode()).is_err()
+    assert (try g.insert(Object { id: "x", schema: "other" })).is_err()
+    let f = Field { name: "next", value: .Ref("x") }
+    assert (try g.insert(Object { id: "y", schema: "pointer", fields: [f.clone(), f.clone()] })).is_err()
+    g.insert(Object { id: "y", schema: "pointer", fields: [f.clone()] })?
+    let data = g.encode()?
+    assert (try Graph.decode("$data ")).is_err()
+    assert (try Graph.decode(data.replace("\"schema_version\":1", "\"schema_version\":2"))).is_err()
+    assert (try g.set("x", "next", .Ref("unknown"))).is_err()
+    assert (try g.set("x", "next", .Text("y"))).is_err()
+    assert g.encode()? == data
+}
+
+test "restore rejects reordered fields, changed kinds and schema revisions" {
+    let g = Graph {}
+    let a = Field { name: "caption", value: .Text("a\nb") }
+    let b = Field { name: "enabled", value: .Flag(true) }
+    g.insert(Object { id: "x", schema: "view", fields: [a.clone(), b.clone()] })?
+    g.bind("main", "x")?
+    g.check_restore(Graph.decode(g.encode()?)?)?
+    for obj in [
+        Object { id: "x", schema: "view", fields: [b.clone(), a.clone()] },
+        Object { id: "y", schema: "view", fields: [a.clone(), Field { name: "enabled", value: .Number(1) }] },
+        Object { id: "x", schema: "view", version: 2, fields: [a.clone(), b.clone()] }
+    ] {
+        let candidate = Graph {}
+        candidate.insert(obj)?
+        assert (try g.check_restore(candidate)).is_err()
+    }
+}

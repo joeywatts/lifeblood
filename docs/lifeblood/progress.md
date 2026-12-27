@@ -155,3 +155,9 @@ The host verified A's edited result of 43, its unchanged saved 42 and B's indepe
 Passed 85 focused tests (72 executed, 13 cached), including the two-session API, multiline persistence, cleanup, VM continuation, tracing and GC cases. Five fresh host processes produced identical images. On an AMD EPYC 9V74 with four CPU equivalents and 16 GiB, median creation took 4.22 ms, first definition 11.90 ms and multiline replacement 8.63 ms. The median of five 100-run warm means was 2.91 µs with zero compiler checks. First definition ranged from 11.53 to 130.36 ms. These are small in-process samples with a fresh compiler store per launch, not GUI latency targets.
 
 Next is M14. Exercise a typed native provider with structured inputs, a recording implementation and denied access. Leave Markdown parsing and UI presentation to BFM.
+
+## M15 · Named persistent objects
+
+[Object contract and restart procedure](objects.md). Ran `blood test .`, `blood check .` and `blood lint .` on an isolated copy of pkg/lifeblood. Three package tests passed. A separate harness exercised the host painting round trip and public constructor from a second namespace. The full host save and restore commands exercise the same graph alongside the prepared M13 entry.
+
+The package uses a flat object table with linear lookup and a canonical JSON record. Reference targets are dynamically typed. Unsupported migrations and dangling reachable edges fail. The next case is restoring two callable environments that share one mutable object.

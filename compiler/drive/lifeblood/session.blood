@@ -28,6 +28,7 @@ priv struct LiveImage {
 }
 
 pub struct LiveSession {
+    pub objects: lifeblood.Graph = lifeblood.Graph.new()
     priv image: LiveImage = LiveImage {}
     priv state: blood.query.ResidentState
     priv dir: str

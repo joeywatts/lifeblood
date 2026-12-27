@@ -31,7 +31,7 @@ test "BFM blocks preserve multiline literals, comments and source identity acros
         assert a.submit("painting/label", source).outcome is .Defined(_)
         assert a.submit("painting/preview", "label() == \"two  words %25\"").outcome is .Flag(true)
         let image = a.snapshot()?
-        assert live_decode(image)?.functions[0].after == source
+        assert decode_checkpoint(image)?.image.functions[0].after == source
         let b = LiveSession.create()?
         defer b.close()
         assert b.restore("painting", image).outcome is .Restored
@@ -54,5 +54,26 @@ test "closing a session twice removes its store and rejects new work" {
         assert !std.sys.Fs.exists(dir)?
         assert s.submit("closed", "1").outcome is .Error { kind: .Closed, .. }
         assert (try s.snapshot()).ok() is .None
+    }
+}
+
+test "incompatible graph leaves both objects and prepared entry intact" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let s = LiveSession.create()?
+        defer s.close()
+        assert s.submit("value", "42").outcome is .Number(42)
+        s.objects.insert(lifeblood.Object { id: "a", schema: "brush", fields: [lifeblood.Field { name: "width", value: .Number(4) }] })?
+        s.objects.bind("active", "a")?
+        let original = s.snapshot()?
+        let other = lifeblood.Graph.new()
+        other.insert(lifeblood.Object { id: "b", schema: "brush", version: 2 })?
+        other.bind("active", "b")?
+        let bad = live_encode(LiveImage { body: "10" }, LIVE_HEADER, other.encode()?)
+        assert s.restore("bad", bad).outcome is .Error { kind: .Image, .. }
+        assert s.snapshot()? == original
+        assert s.rerun().outcome is .Number(42)
+        s.objects.set("a", "width", .Number(8))?
+        assert s.restore("before", original).outcome is .Restored
+        assert s.objects.read("a", "width") == .Some(.Number(4))
     }
 }

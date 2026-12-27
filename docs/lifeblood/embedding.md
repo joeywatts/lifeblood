@@ -54,4 +54,6 @@ Each call accepts at most 32,768 bytes. Only a single function declaration can s
 
 The existing version 4 encoding is unchanged for single-line definitions. A multiline function uses a single `multiline` record. Escape percent signs as `%25`, carriage returns as `%0D` and line feeds as `%0A`, then decode in reverse order. This preserves comments, string contents and literal escape-looking text. Older workers reject the new record. M8 source-based definition operations still require single-line source. The image stores supported materialized values and symbolic handles, not arbitrary heaps or execution stacks.
 
-The host exercises the runtime boundary for [BFM](bfm.md). Markdown parsing, native drawing providers, widgets, and general object persistence remain [later work](roadmap.md).
+The host exercises the runtime boundary for [BFM](bfm.md). Markdown parsing, native drawing providers, widgets, and other applications remain [later work](roadmap.md).
+
+See [M15 persistent objects](objects.md) for the optional graph in the same checkpoint.

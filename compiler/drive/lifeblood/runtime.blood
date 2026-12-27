@@ -51,6 +51,7 @@ pub fn LiveSession.close(mut s: LiveSession) needs { std.os.Libc } {
     s.state.close()
     s.last = []
     s.image = LiveImage {}
+    s.objects = lifeblood.Graph.new()
     s.proofs = []
     s.arena = LiveArena {}
     let _ = (try std.os.remove_all(s.dir)).ok()
@@ -59,7 +60,8 @@ pub fn LiveSession.close(mut s: LiveSession) needs { std.os.Libc } {
 
 pub fn LiveSession.snapshot(s: LiveSession) -> str fails { LiveFault } {
     if s.dir == "" { fail LiveFault { message: "closed session" } }
-    let data = live_encode(s.image)
+    let objects = object_record(s.objects) ?? fail LiveFault { message: "invalid persistent graph" }
+    let data = live_encode(s.image, LIVE_HEADER, objects)
     if data.len > LIVE_LIMIT { fail LiveFault { message: "image too large" } }
     move data
 }
@@ -73,10 +75,13 @@ priv fn session_apply(mut s: LiveSession, action: SessionAction, input: str, mut
     match action {
         .Restore => {
             stats.issue = .Image
-            let image = live_decode(input)?
+            let candidate = decode_checkpoint(input)?
+            let LiveCheckpoint { image, objects } = move candidate
+            s.objects.check_restore(objects) ?? fail live_error("incompatible object schema")
             let checked = live_prepare(mut s, image, mut stats)?
             s.last = [move checked]
             s.image = move image
+            s.objects = move objects
             .Restored
         }
         .Rerun => repeat_entry(mut s, mut stats)?

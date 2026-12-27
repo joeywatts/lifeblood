@@ -43,6 +43,8 @@ pub struct Graph {
     priv roots: Vec<Root> = []
 }
 
+pub fn Graph.new() -> Graph { Graph {} }
+
 priv fn Graph.index(g: Graph, id: str) -> Option<u64> {
     for i in 0..g.objects.len() {
         if g.objects[i].id == id { return .Some(i) }

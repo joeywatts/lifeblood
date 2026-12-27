@@ -253,3 +253,7 @@ Go for fixed trusted publications. Defer local Blood editing until a browser ses
 ## M28
 
 [Resources](resources.md) tested explicit action delivery, authorization, retry and late replies after cancellation. The host drives completion and must stop any underlying external work. The combined native suite passed 70/70 with `blood test --dev --show-output compiler/drive/lifeblood/*_tests.blood pkg/lifeblood/*_tests.blood compiler/eval/live_resume_tests.blood`.
+
+## M29
+
+[Portable session](in-memory.md) reuses the checked prefix and rebuilds the suffix for ordered pure u64 functions. The native portable regression passed again after integrating the earlier runtime changes in the reduced workspace. No file or process service is required on the edit path.

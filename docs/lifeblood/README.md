@@ -1,5 +1,7 @@
 # Lifeblood
 
+[Try Procedural worlds](terrain.md) · [Editable Blood Flavored Markdown](../../bench/wasm/bfm/worlds.blood.md) · [M22–M31 verification plan](phase2.md)
+
 [Roadmap](roadmap.md) · [M13 embedding guide](embedding.md) · [M13 acceptance criteria](m13.md) · [Blood Flavored Markdown](bfm.md)
 
 [Native calls](embedding.md) · [Persistent objects](objects.md) · [Closures](closures.md) · [Reactive views](views.md) · [Inspection](inspection.md) · [Fragments](fragments.md) · [Linux execution guard](guard.md) · [Browser study](browser.md)

@@ -10,6 +10,39 @@ Use **Markdown** to edit the whole document or download the source. To reuse
 a downloaded document, paste it in that editor and choose **Apply Markdown**.
 Work with trusted documents only.
 
+## Run locally
+
+From the repository root with the [browser toolchain](browser-editing.md) and Node.js installed, build and serve the notebook on loopback. No npm dependencies are needed. The first load downloads the compiler once per worker. Subsequent edits can run offline.
+
+```sh
+out=bench/wasm/out/bfm
+mkdir -p "$out"
+blood load --stage-only .
+blood build bfm --cdylib --target wasm32-unknown-unknown -o "$out/compiler.wasm"
+cp bench/wasm/bfm/*.{js,html,css,md} "$out/"
+cd "$out"
+node -e '
+const fs = require("node:fs")
+const mime = {html:"text/html",css:"text/css",js:"text/javascript",md:"text/plain",wasm:"application/wasm"}
+const files = new Set(fs.readdirSync("."))
+require("node:http").createServer((req,res) => {
+  const name = req.url.split("?")[0].slice(1) || "index.html"
+  const type = mime[name.split(".").pop()]
+  if (!files.has(name) || !type) return res.writeHead(404).end()
+  res.setHeader("Content-Type", type)
+  res.end(fs.readFileSync(name))
+}).listen(8080, "127.0.0.1")'
+```
+
+Open [Procedural worlds](http://127.0.0.1:8080/) in Chromium. The [smaller editor](http://127.0.0.1:8080/editor.html) uses the same compiler.
+
+<details>
+<summary>See the notebook running in Chromium</summary>
+
+![A signal, layered height map, biome map and voxel cutaway next to editable Blood](../assets/terrain.png)
+
+</details>
+
 ## Walkthrough and checks
 
 1. Wait for **Live** and disconnect the network. In the first cell replace

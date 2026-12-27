@@ -1,0 +1,98 @@
+namespace lifeblood
+
+test "BFM brush edits refresh the preview and label without repeating a stroke" {
+    let g = Graph.new()
+    g.insert(Object { id: "canvas", schema: "painting", element: .Some(.Number), fields: [
+        Field { name: "brush", value: .Ref("round") }
+    ] })?
+    g.insert(Object { id: "round", schema: "brush", fields: [
+        Field { name: "width", value: .Number(3) },
+        Field { name: "color", value: .Text("blue") }
+    ] })?
+    g.bind("painting", "canvas")?
+    let views = Views.new()
+    views.insert("canvas", .Root("painting"))?
+    views.insert("brush", .Field("canvas", "brush"))?
+    views.insert("width", .Field("brush", "width"))?
+    views.insert("preview", .Format("width", "circle(", ")"))?
+    views.insert("label", .Format("width", "Brush size is ", "."))?
+    views.insert("color", .Field("brush", "color"))?
+    views.insert("strokes", .Length("canvas"))?
+    assert views.refresh(g, "strokes")? == .Number(0)
+    g.push("canvas", views.refresh(g, "width")?)?
+    assert views.refresh(g, "strokes")? == .Number(1)
+    assert views.refresh(g, "preview")? == .Text("circle(3)")
+    assert views.refresh(g, "label")? == .Text("Brush size is 3.")
+    assert views.refresh(g, "color")? == .Text("blue")
+    g.set("round", "width", .Number(7))?
+    let saved = g.encode()?
+    for _ in 0..3 {
+        assert views.refresh(g, "preview")? == .Text("circle(7)")
+        assert views.refresh(g, "label")? == .Text("Brush size is 7.")
+        assert views.refresh(g, "color")? == .Text("blue")
+        assert views.refresh(g, "strokes")? == .Number(1)
+    }
+    assert views.evaluations("width") == .Some(2)
+    assert views.evaluations("label") == .Some(2)
+    assert views.evaluations("preview") == .Some(2)
+    assert views.evaluations("strokes") == .Some(2)
+    assert views.evaluations("color") == .Some(1)
+    assert g.encode()? == saved
+    assert g.get("canvas") is .Some(canvas) && canvas.items[0] == .Number(3)
+}
+
+test "switching branches drops old reads and an active cycle is recoverable" {
+    let g = Graph.new()
+    g.insert(Object { id: "settings", schema: "settings", fields: [
+        Field { name: "on", value: .Flag(true) },
+        Field { name: "left", value: .Number(1) },
+        Field { name: "right", value: .Number(2) }
+    ] })?
+    g.bind("main", "settings")?
+    let views = Views.new()
+    views.insert("root", .Root("main"))?
+    for field in ["on", "left", "right"] { views.insert(field, .Field("root", field.clone()))? }
+    views.insert("selected", .Choose("on", "left", "right"))?
+    views.insert("looping", .Choose("on", "left", "back"))?
+    views.insert("back", .Format("looping", "(", ")"))?
+    assert views.refresh(g, "selected")? == .Number(1)
+    assert views.refresh(g, "looping")? == .Number(1)
+    g.set("settings", "on", .Flag(false))?
+    assert views.refresh(g, "selected")? == .Number(2)
+    assert (try views.refresh(g, "looping")) is .Err(.Cycle("looping"))
+    assert views.evaluations("looping") == .Some(1)
+    g.set("settings", "left", .Number(5))?
+    assert views.refresh(g, "selected")? == .Number(2)
+    assert views.evaluations("selected") == .Some(2)
+    g.set("settings", "on", .Flag(true))?
+    assert views.refresh(g, "back")? == .Text("(5)")
+    assert views.refresh(g, "selected")? == .Number(5)
+}
+
+test "views follow root rebinding and validate prior results after restore" {
+    let g = Graph.new()
+    for id in ["a", "b"] {
+        g.insert(Object { id: id.clone(), schema: "brush", fields: [Field { name: "size", value: .Number(4) }] })?
+    }
+    let views = Views.new()
+    views.insert("brush", .Root("active"))?
+    views.insert("size", .Field("brush", "size"))?
+    assert (try views.insert("size", .Root("other"))) is .Err(.Duplicate)
+    assert (try views.refresh(g, "size")) is .Err(.Missing("active"))
+    g.bind("active", "a")?
+    assert views.refresh(g, "size")? == .Number(4)
+    g.bind("active", "b")?
+    assert views.refresh(g, "size")? == .Number(4)
+    g.set("a", "size", .Number(9))?
+    assert views.refresh(g, "size")? == .Number(4)
+    assert views.evaluations("size") == .Some(2)
+    let saved = g.encode()?
+    g.set("b", "size", .Number(7))?
+    assert views.refresh(g, "size")? == .Number(7)
+    assert views.refresh(Graph.decode(saved)?, "size")? == .Number(4)
+    assert (try views.refresh(Graph.new(), "size")) is .Err(.Missing("active"))
+    views.insert("bad", .Length("size"))?
+    assert (try views.refresh(g, "bad")) is .Err(.WrongKind("size"))
+    views.insert("self", .Length("self"))?
+    assert (try views.refresh(g, "self")) is .Err(.Cycle("self"))
+}

@@ -1,0 +1,54 @@
+namespace blood.drive
+
+test "a used brush fragment carries static helpers and types without the painting or provider" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemProcess } {
+        let source = LiveSession.create()?
+        defer source.close()
+        let dest = LiveSession.create()?
+        defer dest.close()
+        for line in [
+            "struct Ink { color: u64 }",
+            "fn tint(ink: Ink) -> u64 { ink.color + 1 }",
+            "fn next(x: u64) -> u64 { tint(Ink { color: x }) }",
+            "fn unrelated() -> u64 { 999 }",
+            "fn brush(x: u64, y: u64) -> u64 needs { LiveHost } { LiveHost.call(\"advance\", LiveArgs { a: next(x), b: y, c: 0, d: 0 }) }"
+        ] { assert source.submit("source", line).outcome is .Defined(_) }
+        assert source.submit("entry", "unrelated()").outcome is .Number(999)
+        source.objects.insert(lifeblood.Object { id: "env", schema: "palette", fields: [lifeblood.Field { name: "color", value: .Number(0) }] })?
+        source.capture("pen", "brush", .Owned { object: "env", field: "color" })?
+        source.objects.bind("tool", "pen")?
+        source.objects.insert(lifeblood.Object { id: "painting", schema: "canvas" })?
+        source.objects.bind("painting", "painting")?
+        provide { LiveHost.Offset(1) } { assert source.invoke_closure("pen", 1).outcome is .Number(3) }
+        let part = source.export_fragment("tool")?
+        assert part.contains("requires LiveHost")
+        assert part.contains("struct Ink")
+        assert part.contains("fn tint")
+        assert !part.contains("unrelated")
+        assert !part.contains("painting")
+        assert source.rerun().outcome is .Number(999)
+        assert dest.submit("keep", "42").outcome is .Number(42)
+        let before = dest.snapshot()?
+        for bad in [
+            part.replace("requires LiveHost", "requires none"),
+            part.replace("fn tint", "fn lost"),
+            part.replace("ink.color + 1", "false"),
+            part.replace("\nend\n", "\nfn extra() -> u64 { 1 }\nend\n")
+        ] {
+            assert (try dest.import_fragment(bad, "")).is_err()
+            assert dest.snapshot()? == before
+        }
+        dest.import_fragment(part, "")?
+        let imported = dest.snapshot()?
+        assert (try dest.import_fragment(part, "")).is_err()
+        assert (try dest.import_fragment(part.replace("ink.color + 1", "ink.color + 2"), "copy/")).is_err()
+        provide { DeniedLiveHost } { assert dest.invoke_closure("pen", 1).outcome is .Error { kind: .Evaluation, .. } }
+        assert dest.snapshot()? == imported
+        dest.import_fragment(part, "copy/")?
+        provide { LiveHost.Offset(0) } { assert dest.invoke_closure("copy/pen", 1).outcome is .Number(5) }
+        assert dest.objects.read("env", "color") == .Some(.Number(3))
+        assert source.objects.read("env", "color") == .Some(.Number(3))
+        assert dest.rerun().source_id == "keep"
+        assert dest.rerun().outcome is .Number(42)
+    }
+}

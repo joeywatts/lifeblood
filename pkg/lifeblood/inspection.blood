@@ -1,0 +1,96 @@
+namespace lifeblood
+
+pub struct Inspection {
+    pub nodes: Vec<Inspection.Node> = []
+    pub truncated: bool = false
+}
+
+pub struct Inspection.Node {
+    pub id: str
+    pub schema: str
+    pub version: u64
+    pub element: Option<Kind>
+    pub capture: Option<Closure>
+    pub slots: Vec<Inspection.Slot> = []
+}
+
+pub enum Inspection.Key { Field(str), Item(u64) }
+
+@derive(Copy, Eq)
+pub enum Inspection.Link { Expanded, Shared, Cycle, Limited }
+
+pub struct Inspection.Slot {
+    pub key: Inspection.Key
+    pub value: Value
+    pub link: Option<Inspection.Link> = .None
+}
+
+@derive(Copy)
+priv struct Frame { priv object: u64, priv node: u64 }
+
+priv fn enter(g: Graph, index: u64, mut stack: Vec<Frame>, mut report: Inspection) fails { Error } {
+    let capture: Option<Closure> = .None
+    if g.objects[index].schema == CLOSURE_SCHEMA {
+        capture = .Some(g.closure(g.objects[index].id)?)
+    }
+    stack.push(Frame { object: index, node: report.nodes.len() })
+    report.nodes.push(Inspection.Node {
+        id: g.objects[index].id.clone(), schema: g.objects[index].schema.clone(),
+        version: g.objects[index].version, element: g.objects[index].element, capture
+    })
+}
+
+priv fn slot_at(obj: Object, at: u64) -> Inspection.Slot {
+    if at < obj.fields.len() {
+        return Inspection.Slot { key: .Field(obj.fields[at].name.clone()), value: obj.fields[at].value.clone() }
+    }
+    let i = at - obj.fields.len()
+    Inspection.Slot { key: .Item(i), value: obj.items[i].clone() }
+}
+
+/// Iterative depth-first walk. Each header, field or collection item costs
+/// one unit. Depth zero shows the starting object without following new IDs.
+pub fn Graph.inspect(g: Graph, id: str, budget: u64 = 256, depth: u64 = 16) -> Inspection fails { Error } {
+    let first = object_index(g, id) ?? fail .Missing
+    if budget == 0 { return Inspection { truncated: true } }
+    let out = Inspection {}
+    let stack: Vec<Frame> = []
+    enter(g, first, mut stack, mut out)?
+    let seen: Set<u64> = Set.new()
+    let _ = seen.insert(first)
+    let used: u64 = 1
+    while !stack.is_empty() {
+        let frame = stack[stack.len() - 1]
+        let i = frame.object
+        let at = out.nodes[frame.node].slots.len()
+        if at == g.objects[i].fields.len() + g.objects[i].items.len() {
+            let _ = stack.pop() ?? fail .Malformed
+            continue
+        }
+        if used == budget {
+            out.truncated = true
+            break
+        }
+        used += 1
+        let slot = slot_at(g.objects[i], at)
+        if slot.value is .Ref(target) {
+            let next = object_index(g, target) ?? fail .Missing
+            if seen.contains(next) {
+                slot.link = .Some(.Shared)
+                for ancestor in stack {
+                    if ancestor.object == next { slot.link = .Some(.Cycle) }
+                }
+            } else if stack.len() > depth || used == budget {
+                slot.link = .Some(.Limited)
+                out.truncated = true
+            } else {
+                slot.link = .Some(.Expanded)
+                let _ = seen.insert(next)
+                enter(g, next, mut stack, mut out)?
+                used += 1
+            }
+        }
+        out.nodes[frame.node].slots.push(move slot)
+    }
+    move out
+}

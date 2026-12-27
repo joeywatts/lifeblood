@@ -79,7 +79,13 @@ priv fn live_lower(line: str, ops: Vec<str>) -> str fails { blood.eval.Gap } {
     live_sugar(src) ?? fail live_error("invalid typed form")
 }
 
-priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetrics, replies: Vec<LiveReply> = [], retry: bool = false) -> blood.eval.LiveProgram
+priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetrics, replies: Vec<LiveReply> = []) -> blood.eval.LiveProgram
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
+    let dependencies: Option<Vec<str>> = .None
+    prepare_collect(mut s, image, mut stats, mut dependencies, replies, false)?
+}
+
+priv fn prepare_collect(mut s: LiveSession, image: LiveImage, mut stats: LiveMetrics, mut dependencies: Option<Vec<str>>, replies: Vec<LiveReply>, retry: bool) -> blood.eval.LiveProgram
     needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap } {
     stats.issue = .Check
     stats.location = .None
@@ -143,7 +149,7 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
     }
     text = "$text\n${proof_source(proofs)?}"
     if text.len > LIVE_LIMIT { fail live_error("session too large") }
-    let m = try { live_compile(mut s.state, s.dir, text, mut stats, mut s.arena, mut proofs, s.submitted)? } catch {
+    let m = try { live_compile(mut s.state, s.dir, text, mut stats, mut s.arena, mut proofs, s.submitted, mut dependencies)? } catch {
         blood.eval.Gap { what } => fail live_error(what)
         _ => fail live_error("compiler store or link failure")
     }
@@ -151,7 +157,7 @@ priv fn live_prepare(mut s: LiveSession, image: LiveImage, mut stats: LiveMetric
     s.proofs = move proofs.current
     if changed {
         if retry { fail live_error("unstable resolved types") }
-        return live_prepare(mut s, image, mut stats, replies, true)?
+        return prepare_collect(mut s, image, mut stats, mut dependencies, replies, true)?
     }
     let p = blood.eval.live_program(move m)
     if (reflective || native) && image.scratch == "" {

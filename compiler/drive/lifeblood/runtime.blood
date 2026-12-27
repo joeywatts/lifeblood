@@ -27,7 +27,7 @@ pub struct LiveReport {
     pub metrics: LiveMetrics
 }
 
-priv enum SessionAction { Submit, Rerun, Restore }
+priv enum SessionAction { Submit, Rerun, Restore, Closure(u64) }
 
 /// Each session has its own disposable store and resident compiler.
 pub fn LiveSession.create() -> LiveSession
@@ -63,12 +63,27 @@ pub fn LiveSession.close(mut s: LiveSession) needs { std.os.Libc } {
     s.dir = ""
 }
 
-pub fn LiveSession.snapshot(s: LiveSession) -> str fails { LiveFault } {
-    if s.dir == "" { fail LiveFault { message: "closed session" } }
-    let objects = object_record(s.objects) ?? fail LiveFault { message: "invalid persistent graph" }
-    let data = live_encode(s.image, LIVE_HEADER, objects)
+priv fn validated_snapshot(image: LiveImage, graph: lifeblood.Graph, extra: Option<str>) -> str fails { LiveFault } {
+    check_closures(image, graph, extra) ?? fail LiveFault { message: "invalid closure or graph" }
+    let objects = object_record(graph) ?? fail LiveFault { message: "invalid persistent graph" }
+    let data = live_encode(image, LIVE_HEADER, objects)
     if data.len > LIVE_LIMIT { fail LiveFault { message: "image too large" } }
     move data
+}
+
+pub fn LiveSession.snapshot(s: LiveSession) -> str fails { LiveFault } {
+    if s.dir == "" { fail LiveFault { message: "closed session" } }
+    validated_snapshot(s.image, s.objects, .None)?
+}
+
+/// Stage a single inspector edit. Validate the edited subgraph even when
+/// the host has not yet bound a persistent root to it.
+pub fn LiveSession.edit_field(mut s: LiveSession, id: str, field: str, value: lifeblood.Value) fails { LiveFault } {
+    if s.dir == "" { fail LiveFault { message: "closed session" } }
+    let candidate = s.objects.clone()
+    candidate.set(id, field, value) ?? fail LiveFault { message: "invalid field edit" }
+    let _ = validated_snapshot(s.image, candidate, .Some(id.clone()))?
+    s.objects = move candidate
 }
 
 priv fn session_apply(mut s: LiveSession, action: SessionAction, input: str, mut stats: LiveMetrics) -> LiveOutcome
@@ -89,6 +104,7 @@ priv fn session_apply(mut s: LiveSession, action: SessionAction, input: str, mut
             s.objects = move objects
             .Restored
         }
+        .Closure(argument) => run_closure(mut s, input, argument, mut stats)?
         .Rerun => repeat_entry(mut s, mut stats)?
         .Submit => {
             if input.len > 32768 { fail live_error("submission too large") }
@@ -114,7 +130,7 @@ priv fn session_report(mut s: LiveSession, action: SessionAction, source_id: str
         }
     }
     s.submitted = ""
-    if !(action is .Rerun) && !(outcome is .Error { .. } | .Defined(_) | .Exposed(_)) {
+    if !(action is .Rerun | .Closure(_)) && !(outcome is .Error { .. } | .Defined(_) | .Exposed(_)) {
         s.entry_id = source_id.clone()
     }
     LiveReport { source_id: source_id.clone(), outcome, metrics }

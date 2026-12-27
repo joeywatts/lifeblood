@@ -1,0 +1,8 @@
+Package {
+    name: "lifeblood-host"
+    src: "."
+    entry: "lifeblood_host.main"
+    deps: [Dep { name: "blood", caps: [.Net] }]
+    caps: [.Env, .Fs, .Process, .Stdio, .Clock, .Net]
+    ffi: Ffi { symbols: [] }
+}

@@ -1,0 +1,88 @@
+/// Headless document host. Each submit corresponds to one trusted BFM block.
+namespace lifeblood_host
+
+priv fn expect_number(r: blood.drive.LiveReport, expected: u64) fails { blood.drive.LiveFault } {
+    if r.outcome is .Number(n) && n == expected { return }
+    fail blood.drive.LiveFault { message: "unexpected value at ${r.source_id}" }
+}
+
+priv fn demo(path: str) needs { std.sys.Fs, std.sys.Process, std.os.Libc, std.sys.Clock }
+    fails { blood.drive.LiveFault, std.os.Errno, std.sys.IoError } {
+    let start = std.sys.Clock.now()
+    let a = blood.drive.LiveSession.create()?
+    defer a.close()
+    let ready = std.sys.Clock.now()
+    let first = a.submit("A/adjust", "fn adjust(x: u64) -> u64 { x + 2 }")
+    let cold = std.sys.Clock.now()
+    if !(first.outcome is .Defined(_)) { fail blood.drive.LiveFault { message: "cold definition" } }
+    let b = blood.drive.LiveSession.create()?
+    defer b.close()
+    let _ = b.submit("B/adjust", "fn adjust(x: u64) -> u64 { x + 9 }")
+    expect_number(a.submit("A/init", "let saved = adjust(40)"), 42)?
+    expect_number(a.submit("A/result", "adjust(40)"), 42)?
+    let before = std.sys.Clock.now()
+    let edit = a.submit("A/adjust", "fn adjust(x: u64) -> u64 {\n    // preserve the offset\n    x + 3\n}")
+    let after = std.sys.Clock.now()
+    if !(edit.outcome is .Defined(_)) { fail blood.drive.LiveFault { message: "multiline edit" } }
+    expect_number(a.rerun(), 43)?
+    let begin = std.sys.Clock.now()
+    for _ in 0..100 {
+        let r = a.rerun()
+        expect_number(r, 43)?
+        if r.metrics.checks != 0 { fail blood.drive.LiveFault { message: "warm check" } }
+    }
+    let mean = (std.sys.Clock.now() - begin) / 100
+    std.os.print("create_ns=${ready-start} first_definition_ns=${cold-ready} edit_ns=${after-before} warm_mean_ns=$mean checks=0\n")?
+    expect_number(b.submit("B/result", "adjust(40)"), 49)?
+    let bad = a.submit("A/adjust", "fn adjust(x: u64) -> u64 { true }")
+    if bad.source_id != "A/adjust" || !(bad.outcome is .Error { kind: .Check, .. }) {
+        fail blood.drive.LiveFault { message: "expected checked diagnostic" }
+    }
+    if bad.outcome is .Error { span: .Some(range), .. } {
+        std.os.print("${bad.source_id} rejected bytes ${range.start}..${range.end}\n")?
+    }
+    expect_number(a.rerun(), 43)?
+    let _ = a.submit("A/divide", "fn divide(n: u64) -> u64 { 42 / n }")
+    if !(a.submit("A/trap", "let saved = divide(0)").outcome is .Error { kind: .Trap, .. }) {
+        fail blood.drive.LiveFault { message: "expected trap" }
+    }
+    expect_number(a.submit("A/init", "saved"), 42)?
+    let _ = a.submit("A/contract", "handle Adjust(x: u64) -> u64")
+    let _ = a.submit("A/bind", "let .Found(held) = Adjust.resolve(\"adjust\")")
+    expect_number(a.submit("A/call", "held.call(40)"), 43)?
+    std.sys.Fs.write_atomic(path, a.snapshot()?)?
+    std.os.print("saved A=43 saved_value=42 B=49\n")?
+}
+
+priv fn reopen(path: str) needs { std.sys.Fs, std.sys.Process, std.os.Libc }
+    fails { blood.drive.LiveFault, std.os.Errno, std.sys.IoError, std.Malformed } {
+    let a = blood.drive.LiveSession.create()?
+    defer a.close()
+    let data = std.sys.Fs.read_text(path)?
+    if !(a.restore("A/checkpoint", data).outcome is .Restored) { fail blood.drive.LiveFault { message: "restore" } }
+    expect_number(a.rerun(), 43)?
+    if !(a.restore("A/broken", data[0..data.len-1].clone()).outcome is .Error { kind: .Image, .. }) {
+        fail blood.drive.LiveFault { message: "truncated image accepted" }
+    }
+    expect_number(a.rerun(), 43)?
+    expect_number(a.submit("A/value", "saved"), 42)?
+    expect_number(a.submit("A/result", "adjust(40)"), 43)?
+    std.os.print("restored held=43 saved_value=42 adjust=43\n")?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Clock.Live, std.sys.SystemEnv, std.os.Libc, std.sys.SystemProcess, std.sys.SystemFs, std.sys.SystemStdio } {
+        try {
+            let args = std.os.args()
+            if args.len() != 2 || (args[0] != "save" && args[0] != "restore") {
+                std.sys.Stdio.eprintln("usage: lifeblood-host save|restore PATH")
+                return 2
+            }
+            if args[0] == "save" { demo(args[1])? } else { reopen(args[1])? }
+            0u8
+        } catch {
+            blood.drive.LiveFault { message } => { std.sys.Stdio.eprintln(message); 1u8 }
+            _ => { std.sys.Stdio.eprintln("host I/O failure"); 1u8 }
+        }
+    }
+}

@@ -1,0 +1,33 @@
+namespace lifeblood
+
+/// Copy only the named root and its transitive object references.
+pub fn Graph.fragment(g: Graph, name: str) -> Graph fails { Error } {
+    let id = g.root(name) ?? fail .Missing
+    let roots: Vec<Root> = [Root { name: name.clone(), id }]
+    let objects = reachable_from(g, roots)?
+    Graph { roots, objects }
+}
+
+priv fn prefix_edge(mut value: Value, prefix: str) {
+    if value is .Ref(id) { value = .Ref("$prefix$id") }
+}
+
+/// Stage a single-root import. A prefix applies to the root name, IDs and
+/// all references, never to schema names, text or closure target symbols.
+/// Reject collisions, including with objects not currently rooted.
+pub fn Graph.with_fragment(g: Graph, part: Graph, prefix: str) -> Graph fails { Error } {
+    if part.roots.len() != 1 { fail .Malformed }
+    let root = part.roots[0]
+    let name = "$prefix${root.name}"
+    if g.root(name) is .Some(_) { fail .Duplicate }
+    let candidate = g.clone()
+    for original in reachable_from(part, part.roots)? {
+        let object = original.clone()
+        object.id = "$prefix${original.id}"
+        for field in mut object.fields { prefix_edge(mut field.value, prefix) }
+        for item in mut object.items { prefix_edge(mut item, prefix) }
+        candidate.insert(object)?
+    }
+    candidate.bind(name, "$prefix${root.id}")?
+    move candidate
+}

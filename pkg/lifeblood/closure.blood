@@ -34,7 +34,7 @@ pub fn Graph.insert_closure(mut g: Graph, id: str, c: Closure) fails { Error } {
 /// Enumerate only closures reachable from document roots.
 pub fn Graph.closures(g: Graph) -> Vec<Closure> fails { Error } {
     let out: Vec<Closure> = []
-    for obj in reachable(g)? {
+    for obj in reachable_from(g, g.roots)? {
         if obj.schema == CLOSURE_SCHEMA { out.push(g.closure(obj.id)?) }
     }
     move out

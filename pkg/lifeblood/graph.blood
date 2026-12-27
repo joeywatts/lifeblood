@@ -156,9 +156,9 @@ priv fn enqueue(mut ids: Vec<str>, value: Value) {
 }
 
 /// Traverse without recursion. The first visit fixes each object's wire order.
-priv fn reachable(g: Graph) -> Vec<Object> fails { Error } {
+priv fn reachable_from(g: Graph, roots: Vec<Root>) -> Vec<Object> fails { Error } {
     let ids: Vec<str> = []
-    for r in g.roots {
+    for r in roots {
         if !ids.contains(r.id) { ids.push(r.id.clone()) }
     }
     let objects: Vec<Object> = []
@@ -172,7 +172,7 @@ priv fn reachable(g: Graph) -> Vec<Object> fails { Error } {
 }
 
 pub fn Graph.encode(g: Graph) -> str fails { Error } {
-    let objects = reachable(g)?
+    let objects = reachable_from(g, g.roots)?
     std.json.encode(Snapshot { schema_version: 1, roots: g.roots.clone(), objects })
 }
 

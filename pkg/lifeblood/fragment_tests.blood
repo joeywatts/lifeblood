@@ -1,0 +1,44 @@
+namespace lifeblood
+
+test "a prefixed fragment preserves cycles and shared state and omits unrelated roots" {
+    let g = Graph.new()
+    g.insert(Object { id: "settings", schema: "palette", fields: [
+        Field { name: "color", value: .Number(1) },
+        Field { name: "back", value: .Ref("tools") }
+    ] })?
+    g.insert(Object { id: "tools", schema: "brushes", element: .Some(.Ref) })?
+    for id in ["pen", "marker"] {
+        g.insert_closure(id, Closure { target: "stroke", object: "settings", field: "color" })?
+        g.push("tools", .Ref(id.clone()))?
+    }
+    g.bind("brush", "tools")?
+    g.insert(Object { id: "painting", schema: "canvas" })?
+    g.bind("art", "painting")?
+    let part = Graph.decode(g.fragment("brush")?.encode()?)?
+    assert part.get("painting") is .None
+    assert (try g.with_fragment(part, "")).is_err()
+    assert (try g.fragment("missing")).is_err()
+    let copy = g.with_fragment(part, "new/")?
+    assert copy.root("new/brush") == .Some("new/tools")
+    assert copy.get("new/tools") is .Some(t) && t.items[0] == .Ref("new/pen")
+    assert copy.read("new/settings", "back") == .Some(.Ref("new/tools"))
+    assert copy.closure("new/pen")?.target == "stroke"
+    copy.set(copy.closure("new/pen")?.object, "color", .Number(4))?
+    assert copy.read(copy.closure("new/marker")?.object, "color") == .Some(.Number(4))
+    assert copy.read("settings", "color") == .Some(.Number(1))
+}
+
+test "fragment merge refuses schema mismatches and dangling references" {
+    let g = Graph.new()
+    g.insert(Object { id: "old", schema: "palette" })?
+    g.bind("original", "old")?
+    let data = g.encode()?
+    let part = Graph.new()
+    part.insert(Object { id: "new", schema: "palette", version: 2 })?
+    part.bind("copy", "new")?
+    assert (try g.with_fragment(part, "")).is_err()
+    part.insert(Object { id: "link", schema: "holder", fields: [Field { name: "link", value: .Ref("old") }] })?
+    part.bind("copy", "link")?
+    assert (try g.with_fragment(part, "")).is_err()
+    assert g.encode()? == data
+}

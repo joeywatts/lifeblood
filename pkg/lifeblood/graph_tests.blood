@@ -1,0 +1,18 @@
+namespace lifeblood
+
+test "graph keeps aliases, cycles and mutable collections" {
+    let g = Graph {}
+    g.insert(Object { id: "a", schema: "brush", fields: [Field { name: "width", value: .Number(3) }, Field { name: "owner", value: .Ref("b") }] })?
+    g.insert(Object { id: "b", schema: "palette", element: .Some(.Ref) })?
+    g.push("b", .Ref("a"))?
+    g.bind("active", "a")?
+    g.bind("shared", "a")?
+    g.insert(Object { id: "unused", schema: "scratch" })?
+    let data = g.encode()?
+    let copy = Graph.decode(data)?
+    assert copy.get("unused") is .None
+    assert copy.get("b") is .Some(p) && p.items[0] == .Ref("a")
+    copy.set(copy.root("active") ?? "", "width", .Number(5))?
+    assert copy.read(copy.root("shared") ?? "", "width") == .Some(.Number(5))
+    assert g.read("a", "width") == .Some(.Number(3))
+}

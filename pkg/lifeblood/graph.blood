@@ -1,0 +1,185 @@
+/// A host-owned graph for trusted local Lifeblood documents. IDs are stable
+/// within a document. References never contain pointers or VM indices.
+namespace lifeblood
+
+@derive(std.Json, Eq, Copy)
+pub enum Kind { Number, Flag, Text, Ref }
+
+@derive(std.Json, Eq)
+pub enum Value { Number(u64), Flag(bool), Text(str), Ref(str) }
+
+pub fn Value.kind(v: Value) -> Kind {
+    match v {
+        .Number(_) => .Number
+        .Flag(_) => .Flag
+        .Text(_) => .Text
+        .Ref(_) => .Ref
+    }
+}
+
+@derive(std.Json, Eq)
+pub struct Field { pub name: str, pub value: Value }
+
+/// The schema contract includes ordered field names, value kinds and the
+/// optional homogeneous collection kind, even when the collection is empty.
+@derive(std.Json, Eq)
+pub struct Object {
+    pub id: str
+    pub schema: str
+    pub version: u64 = 1
+    pub fields: Vec<Field> = []
+    pub element: Option<Kind> = .None
+    pub items: Vec<Value> = []
+}
+
+@derive(std.Json)
+pub struct Root { pub name: str, pub id: str }
+
+@derive(Copy)
+pub enum Error { InvalidName, Duplicate, Missing, Incompatible, Malformed }
+
+pub struct Graph {
+    priv objects: Vec<Object> = []
+    priv roots: Vec<Root> = []
+}
+
+priv fn Graph.index(g: Graph, id: str) -> Option<u64> {
+    for i in 0..g.objects.len() {
+        if g.objects[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Graph.get(g: Graph, id: str) -> Option<Object> {
+    if g.index(id) is .Some(i) { return .Some(g.objects[i].clone()) }
+    .None
+}
+
+pub fn Graph.read(g: Graph, id: str, field: str) -> Option<Value> {
+    if g.index(id) is .Some(i) {
+        for f in g.objects[i].fields {
+            if f.name == field { return .Some(f.value.clone()) }
+        }
+    }
+    .None
+}
+
+pub fn Graph.root(g: Graph, name: str) -> Option<str> {
+    for r in g.roots {
+        if r.name == name { return .Some(r.id.clone()) }
+    }
+    .None
+}
+
+pub fn Graph.roots(g: Graph) -> Vec<Root> { g.roots.clone() }
+
+pub fn Graph.bind(mut g: Graph, name: str, id: str) fails { Error } {
+    if name == "" { fail .InvalidName }
+    if g.index(id) is .None { fail .Missing }
+    for i in 0..g.roots.len() {
+        if g.roots[i].name == name {
+            g.roots[i].id = id.clone()
+            return
+        }
+    }
+    g.roots.push(Root { name: name.clone(), id: id.clone() })
+}
+
+priv fn same_schema(a: Object, b: Object) -> bool {
+    if a.schema != b.schema || a.version != b.version || a.element != b.element || a.fields.len() != b.fields.len() { return false }
+    for i in 0..a.fields.len() {
+        if a.fields[i].name != b.fields[i].name || a.fields[i].value.kind() != b.fields[i].value.kind() { return false }
+    }
+    true
+}
+
+priv fn Graph.check_schema(g: Graph, object: Object) fails { Error } {
+    for other in g.objects {
+        if (other.id == object.id || other.schema == object.schema) && !same_schema(other, object) {
+            fail .Incompatible
+        }
+    }
+}
+
+/// Forward references are allowed while assembling cycles. Encoding checks
+/// every reachable edge after all objects have been inserted.
+pub fn Graph.insert(mut g: Graph, object: Object) fails { Error } {
+    if object.id == "" || object.schema == "" { fail .InvalidName }
+    if g.index(object.id) is .Some(_) { fail .Duplicate }
+    let names: Set<str> = Set.new()
+    for f in object.fields {
+        if f.name == "" { fail .InvalidName }
+        if !names.insert(f.name.clone()) { fail .Duplicate }
+    }
+    for v in object.items {
+        if object.element != .Some(v.kind()) { fail .Incompatible }
+    }
+    g.check_schema(object)?
+    g.objects.push(object.clone())
+}
+
+priv fn Graph.check_edge(g: Graph, value: Value) fails { Error } {
+    if value is .Ref(id) && g.index(id) is .None { fail .Missing }
+}
+
+pub fn Graph.set(mut g: Graph, id: str, field: str, value: Value) fails { Error } {
+    let i = g.index(id) ?? fail .Missing
+    g.check_edge(value)?
+    for j in 0..g.objects[i].fields.len() {
+        if g.objects[i].fields[j].name == field {
+            if g.objects[i].fields[j].value.kind() != value.kind() { fail .Incompatible }
+            g.objects[i].fields[j].value = value.clone()
+            return
+        }
+    }
+    fail .Missing
+}
+
+pub fn Graph.push(mut g: Graph, id: str, value: Value) fails { Error } {
+    let i = g.index(id) ?? fail .Missing
+    g.check_edge(value)?
+    if g.objects[i].element != .Some(value.kind()) { fail .Incompatible }
+    g.objects[i].items.push(value.clone())
+}
+
+@derive(std.Json)
+priv struct Snapshot {
+    priv schema_version: u64
+    priv roots: Vec<Root>
+    priv objects: Vec<Object>
+}
+
+priv fn enqueue(mut ids: Vec<str>, value: Value) {
+    if value is .Ref(id) && !ids.contains(id) { ids.push(id.clone()) }
+}
+
+/// Traverse without recursion. The first visit fixes each object's wire order.
+pub fn Graph.encode(g: Graph) -> str fails { Error } {
+    let ids: Vec<str> = []
+    for r in g.roots {
+        if !ids.contains(r.id) { ids.push(r.id.clone()) }
+    }
+    let objects: Vec<Object> = []
+    while objects.len() < ids.len() {
+        let object = g.get(ids[objects.len()]) ?? fail .Missing
+        for f in object.fields { enqueue(mut ids, f.value) }
+        for v in object.items { enqueue(mut ids, v) }
+        objects.push(move object)
+    }
+    std.json.encode(Snapshot { schema_version: 1, roots: g.roots.clone(), objects })
+}
+
+pub fn Graph.decode(data: str) -> Graph fails { Error } {
+    let image: Snapshot = std.json.decode(data) ?? fail .Malformed
+    if image.schema_version != 1 { fail .Incompatible }
+    let g = Graph {}
+    for object in image.objects { g.insert(object)? }
+    for r in image.roots { g.bind(r.name, r.id)? }
+    if g.encode()? != data { fail .Malformed }
+    move g
+}
+
+/// Compare with the resident schema contracts before publishing a replacement.
+pub fn Graph.check_restore(g: Graph, candidate: Graph) fails { Error } {
+    for object in candidate.objects { g.check_schema(object)? }
+}

@@ -1,0 +1,8 @@
+Package {
+    name: "bfm"
+    src: "."
+    entry: "bfm.start"
+    deps: [Dep { name: "blood", caps: [.Net] }]
+    caps: [.Net]
+    ffi: Ffi { symbols: ["editor_*"] }
+}

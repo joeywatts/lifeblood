@@ -73,7 +73,9 @@ test "editing a running counter retains its original shared cell and rejects bro
             assert s.snapshot()? == saved
         }
         assert s.rerun().outcome is .Flag(true)
-        assert s.submit("again", "tick()").outcome is .Number(23)
+        let again = s.submit("again", "tick()")
+        assert again.outcome is .Number(23)
+        assert_warm(again.metrics)
         assert s.submit("other", "n").outcome is .Number(100)
     }
 }

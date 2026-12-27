@@ -54,6 +54,31 @@ Each call accepts at most 32,768 bytes. Only a single function declaration can s
 
 The existing version 4 encoding is unchanged for single-line definitions. A multiline function uses a single `multiline` record. Escape percent signs as `%25`, carriage returns as `%0D` and line feeds as `%0A`, then decode in reverse order. This preserves comments, string contents and literal escape-looking text. Older workers reject the new record. M8 source-based definition operations still require single-line source. The image stores supported materialized values and symbolic handles, not arbitrary heaps or execution stacks.
 
-The host exercises the runtime boundary for [BFM](bfm.md). Markdown parsing, native drawing providers, widgets, and other applications remain [later work](roadmap.md).
+The host exercises the runtime boundary for [BFM](bfm.md). Markdown parsing, widgets and document layout remain [later work](roadmap.md).
+
+## M14 · Native services
+
+The [headless brush test](../../compiler/drive/lifeblood/runtime_tests.blood) defines a recording canvas and a preview layer in native Blood. Run it with `blood test -k 'editable brush' compiler/drive/lifeblood/runtime_tests.blood`. A pointer event at (7, 8) calls a checked guest function. In this example the four fields carry x, y, brush size and color.
+
+```blood
+fn brush(x: u64, y: u64) -> u64 needs { LiveHost } {
+    LiveHost.call("canvas.draw", LiveArgs { a: x, b: y, c: 4, d: 42 })
+}
+```
+
+Submit the function through `doc.submit`. The host can then wire its own layer for an event and reuse the prepared event with a different provider. The guest layer `LiveNative` forwards the call to that provider. A guest call without a layer fails checking.
+
+```blood
+provide { LiveHost.Recording(log) } {
+    let stroke = doc.submit_with_host("pointer", "provide { LiveNative } { brush(7, 8) }")
+}
+provide { LiveHost.Preview } {
+    let width = doc.rerun_with_host()
+}
+```
+
+Implement `blood.drive.LiveHost.call(operation: str, args: blood.eval.LiveArgs) -> u64 fails { blood.drive.LiveFault }` in the native layer. The VM copies a 1–256 byte operation name and four unsigned 64-bit fields out of the guest heap. A successful call returns a single unsigned 64-bit value to the suspended guest. Each call runs in order, including duplicates. A provider failure stops evaluation with its message in an `Evaluation` error. Earlier external effects remain visible. Use a staging buffer in the host for all-or-nothing drawing.
+
+Ordinary `submit`, `rerun`, macro expansion and the worker deny native calls. Restore only prepares the entry. No grant or native resource is stored in the image. The host owns provider lifetime through its `provide` scope, including cleanup after errors. Restrict each layer to approved operations and validate every payload. The entire evaluation can reach the provider, including code that calls the generated hook directly. This interface is for trusted local guests.
 
 See [M15 persistent objects](objects.md) for the optional graph in the same checkpoint.

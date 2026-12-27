@@ -139,6 +139,7 @@ priv fn decode_checkpoint(source: str) -> LiveCheckpoint fails { blood.eval.Gap 
         } else { fail live_error("unknown record") }
     }
     if live_encode(image, lines[0], record) != source { fail live_error("noncanonical image") }
+    check_closures(image, objects)?
     LiveCheckpoint { image, objects }
 }
 

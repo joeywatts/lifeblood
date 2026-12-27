@@ -27,7 +27,7 @@ pub struct LiveReport {
     pub metrics: LiveMetrics
 }
 
-priv enum SessionAction { Submit, Rerun, Restore }
+priv enum SessionAction { Submit, Rerun, Restore, Closure(u64) }
 
 /// Each session has its own disposable store and resident compiler.
 pub fn LiveSession.create() -> LiveSession
@@ -60,6 +60,7 @@ pub fn LiveSession.close(mut s: LiveSession) needs { std.os.Libc } {
 
 pub fn LiveSession.snapshot(s: LiveSession) -> str fails { LiveFault } {
     if s.dir == "" { fail LiveFault { message: "closed session" } }
+    check_closures(s.image, s.objects) ?? fail LiveFault { message: "invalid closure or graph" }
     let objects = object_record(s.objects) ?? fail LiveFault { message: "invalid persistent graph" }
     let data = live_encode(s.image, LIVE_HEADER, objects)
     if data.len > LIVE_LIMIT { fail LiveFault { message: "image too large" } }
@@ -67,7 +68,7 @@ pub fn LiveSession.snapshot(s: LiveSession) -> str fails { LiveFault } {
 }
 
 priv fn session_apply(mut s: LiveSession, action: SessionAction, input: str, mut stats: LiveMetrics) -> LiveOutcome
-    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.eval.Gap, blood.eval.Trap } {
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } fails { blood.eval.Gap, blood.eval.Trap } {
     if s.dir == "" {
         stats.issue = .Closed
         fail live_error("closed session")
@@ -84,6 +85,7 @@ priv fn session_apply(mut s: LiveSession, action: SessionAction, input: str, mut
             s.objects = move objects
             .Restored
         }
+        .Closure(argument) => run_closure(mut s, input, argument, mut stats)?
         .Rerun => repeat_entry(mut s, mut stats)?
         .Submit => {
             if input.len > 32768 { fail live_error("submission too large") }
@@ -98,7 +100,7 @@ priv fn session_apply(mut s: LiveSession, action: SessionAction, input: str, mut
 }
 
 priv fn session_report(mut s: LiveSession, action: SessionAction, source_id: str, input: str) -> LiveReport
-    needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } {
     let metrics = LiveMetrics {}
     if action is .Submit && input.len <= 32768 { s.submitted = input.clone() }
     let outcome = try { session_apply(mut s, action, input, mut metrics)? } catch {
@@ -109,7 +111,7 @@ priv fn session_report(mut s: LiveSession, action: SessionAction, source_id: str
         }
     }
     s.submitted = ""
-    if !(action is .Rerun) && !(outcome is .Error { .. } | .Defined(_) | .Exposed(_)) {
+    if !(action is .Rerun | .Closure(_)) && !(outcome is .Error { .. } | .Defined(_) | .Exposed(_)) {
         s.entry_id = source_id.clone()
     }
     LiveReport { source_id: source_id.clone(), outcome, metrics }
@@ -117,16 +119,40 @@ priv fn session_report(mut s: LiveSession, action: SessionAction, source_id: str
 
 pub fn LiveSession.submit(mut s: LiveSession, source_id: str, input: str) -> LiveReport
     needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
-    session_report(mut s, .Submit, source_id, input)
+    provide { DeniedLiveHost } { session_report(mut s, .Submit, source_id, input) }
 }
 
 pub fn LiveSession.rerun(mut s: LiveSession) -> LiveReport
     needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
     let id = s.entry_id.clone()
-    session_report(mut s, .Rerun, id, "")
+    provide { DeniedLiveHost } { session_report(mut s, .Rerun, id, "") }
 }
 
 pub fn LiveSession.restore(mut s: LiveSession, source_id: str, data: str) -> LiveReport
     needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
-    session_report(mut s, .Restore, source_id, data)
+    provide { DeniedLiveHost } { session_report(mut s, .Restore, source_id, data) }
+}
+
+/// Each host layer authorizes its own operations and validates their arguments.
+pub service LiveHost {
+    fn call(operation: str, args: blood.eval.LiveArgs) -> u64 fails { LiveFault }
+}
+
+priv layer DeniedLiveHost: LiveHost {
+    fn call(operation: str, args: blood.eval.LiveArgs) -> u64 fails { LiveFault } {
+        fail LiveFault { message: "native service denied" }
+    }
+}
+
+/// Grant the current host provider to this evaluation only.
+pub fn LiveSession.submit_with_host(mut s: LiveSession, source_id: str, input: str) -> LiveReport
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } {
+    session_report(mut s, .Submit, source_id, input)
+}
+
+/// Reuse the checked entry with the provider in scope at invocation.
+pub fn LiveSession.rerun_with_host(mut s: LiveSession) -> LiveReport
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc, LiveHost } {
+    let id = s.entry_id.clone()
+    session_report(mut s, .Rerun, id, "")
 }

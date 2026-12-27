@@ -1,0 +1,55 @@
+namespace lifeblood_host
+
+priv layer Palette(expected: u64): blood.drive.LiveHost {
+    fn call(operation: str, args: blood.eval.LiveArgs) -> u64 fails { blood.drive.LiveFault } {
+        if operation != "draw" || args.a != expected {
+            fail blood.drive.LiveFault { message: "unexpected color" }
+        }
+        args.a
+    }
+}
+
+priv fn stroke(mut s: blood.drive.LiveSession, id: str, color: u64, next: u64)
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { blood.drive.LiveFault } {
+    provide { Palette(color) } { expect_number(s.invoke_closure(id, 1), next)? }
+}
+
+priv fn sequence(mode: str, path: str)
+    needs { std.sys.Fs, std.sys.Process, std.os.Libc }
+    fails { blood.drive.LiveFault, lifeblood.Error, std.sys.IoError, std.Malformed, std.os.Errno } {
+    let s = blood.drive.LiveSession.create()?
+    defer s.close()
+    if mode == "save" {
+        let source = "fn brush(color: u64, stride: u64) -> u64 needs { LiveHost } { (LiveHost.call(\"draw\", LiveArgs { a: color, b: 0, c: 0, d: 0 }) + stride) % 3 }"
+        if !(s.submit("brush", source).outcome is .Defined(_)) { fail blood.drive.LiveFault { message: "brush definition" } }
+        s.objects.insert(lifeblood.Object { id: "palette", schema: "sequence", fields: [lifeblood.Field { name: "color", value: .Number(0) }] })?
+        for id in ["pen", "marker"] {
+            s.capture(id, "brush", .Owned { object: "palette", field: "color" })?
+            s.objects.bind(id, id)?
+        }
+        stroke(mut s, "pen", 0, 1)?
+        std.sys.Fs.write_atomic(path, s.snapshot()?)?
+        std.os.print("saved color=0 next=1\n")?
+    } else {
+        if !(s.restore("saved", std.sys.Fs.read_text(path)?).outcome is .Restored) {
+            fail blood.drive.LiveFault { message: "restore" }
+        }
+        stroke(mut s, "marker", 1, 2)?
+        stroke(mut s, "pen", 2, 0)?
+        std.os.print("resumed colors=1,2 next=0\n")?
+    }
+}
+
+priv fn closure_main(args: Vec<str>) -> u8 needs { std.os.Libc, std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+    if args.len() != 2 || (args[0] != "save" && args[0] != "resume") {
+        std.sys.Stdio.eprintln("usage: lifeblood-host brush save|resume PATH")
+        return 2
+    }
+    try {
+        sequence(args[0], args[1])?
+        0u8
+    } catch {
+        blood.drive.LiveFault { message } => { std.sys.Stdio.eprintln(message); 1u8 }
+        _ => { std.sys.Stdio.eprintln("graph or I/O failure"); 1u8 }
+    }
+}

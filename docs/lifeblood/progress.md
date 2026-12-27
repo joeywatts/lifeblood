@@ -233,3 +233,7 @@ Go for fixed trusted publications. Defer local Blood editing until a browser ses
 ## M23
 
 [Typed bindings](bindings.md) project multiple scalar fields from owned objects into actual checked VM parameters. The CLI reporting ABI rejected strings. Linking a library entry and checking the supplied parameter layouts fixed that failure. Seven focused tests passed, including typed text, incompatible contracts, host resumption, restore and denial. Eighteen package tests passed in isolation. This does not yet pass whole arbitrary guest records across the VM boundary.
+
+## M24
+
+[Lexical closures](lexical.md) infer captures at the prompt. The cumulative native build restored a shared counter at 10 in a second process. Advancing by 2 gave 12 through both closures. Rebinding total to 100 left the old reader at 12. The M24–M28 runtime checks here use the integrated M28 build.

@@ -8,6 +8,15 @@ priv fn lexical_checks(mut c: std.sys.IoChild, path: str, stage: u64) needs { st
         expect(mut c, "let advance = { delta: u64 => total = total + delta }", "defined advance")?
         expect(mut c, "let current = { => total }", "defined current")?
         expect(mut c, "advance(4)", "=> 10")?
+        expect(mut c, "let n = 0", "=> 0")?
+        expect(mut c, "let tick = { => n = n + 1 }", "defined tick")?
+        for i in 1..=3 { expect(mut c, "tick()", "=> $i")? }
+        expect(mut c, "let tick = { => n = n + 10 }", "defined tick")?
+        expect(mut c, "tick()", "=> 13")?
+        expect(mut c, "let step = 5", "=> 5")?
+        expect(mut c, "let tick = { => n = n + step }", "error")?
+        expect(mut c, "tick()", "=> 23")?
+        expect(mut c, "migrate tick = { => n = n + step }", "defined tick")?
         expect(mut c, ":save $path", "saved")?
     } else {
         expect(mut c, ":open $path", "opened")?
@@ -15,5 +24,6 @@ priv fn lexical_checks(mut c: std.sys.IoChild, path: str, stage: u64) needs { st
         expect(mut c, "advance(2)", "=> 12")?
         expect(mut c, "current()", "=> 12")?
         expect(mut c, "total", "=> 12")?
+        expect(mut c, "tick()", "=> 28")?
     }
 }

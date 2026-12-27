@@ -23,11 +23,10 @@ priv fn check_binding(image: LiveImage, b: lifeblood.Binding) -> CallContract fa
     move target
 }
 
-priv fn bind_function(image: LiveImage, mut objects: lifeblood.Graph, id: str, target: str,
-    captures: Vec<lifeblood.Capture>, writeback: Option<u64> = .None) fails { blood.eval.Gap } {
+priv fn function_binding(image: LiveImage, target: str, captures: Vec<lifeblood.Capture>,
+    writeback: Option<u64>) -> lifeblood.Binding fails { blood.eval.Gap } {
     let contract = binding_contract(binding_target(image, target)?)?
-    let b = lifeblood.Binding { target: target.clone(), captures: captures.clone(), contract, writeback }
-    objects.insert_binding(id, b) ?? fail live_error("invalid binding identity, captures or writeback")
+    lifeblood.Binding { target: target.clone(), captures: captures.clone(), contract, writeback }
 }
 
 /// Bind the leading parameters of a checked declaration to graph fields.
@@ -35,9 +34,10 @@ priv fn bind_function(image: LiveImage, mut objects: lifeblood.Graph, id: str, t
 pub fn LiveSession.bind_function(mut s: LiveSession, id: str, target: str,
     captures: Vec<lifeblood.Capture>, writeback: Option<u64> = .None) fails { LiveFault } {
     if s.dir == "" { fail LiveFault { message: "closed session" } }
-    try { bind_function(s.image, mut s.objects, id, target, captures, writeback)? } catch {
+    let b = try { function_binding(s.image, target, captures, writeback)? } catch {
         blood.eval.Gap { what } => fail LiveFault { message: what.clone() }
     }
+    s.objects.insert_binding(id, b) ?? fail LiveFault { message: "invalid binding identity, captures or writeback" }
 }
 
 priv struct PreparedCall {

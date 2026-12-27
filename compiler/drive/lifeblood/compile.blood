@@ -14,11 +14,15 @@ priv fn live_request(cache: str) -> blood.query.QueryRequest {
 // Adapted from upstream drive/defer_e2e_tests.blood, MIT. Only link in memory.
 priv fn live_link(prog: blood.query.ClosedBundle) -> compiler.BirModule fails { blood.eval.Gap } {
     let units: Vec<blood.link.LinkUnit> = [cu.unit.clone() for cu in prog.units]
+    units.sort_by(|a: blood.link.LinkUnit, b: blood.link.LinkUnit| -> Ordering {
+        if blood.hash_before(a.id, b.id) { .Less } else if a.id == b.id { .Equal } else { .Greater }
+    })
     let consts: Vec<blood.Baked> = [c.baked.clone() for c in prog.consts]
     let rt: Vec<blood.link.RtBinding> = [blood.link.RtBinding { name: r.name.clone(), id: prog.units[r.unit_index].content } for r in prog.runtime]
     let entry = match prog.entry { blood.query.BundleEntry.Main { entry_unit, .. } => prog.units[entry_unit].unit.id, _ => fail blood.eval.Gap { what: "program must have a function entry" } }
     try {
-        blood.link.link_bir_named(units, prog.sigs, consts, [], rt, prog.target, compiler.EntryAbi.Report, Option.Some(entry), blood.link.LinearPolicy.AllowWithProof, blood.link.UnitFaults.VmHeap)?.wire.module
+        // The VM binds typed values directly. Report would require CLI-parsable arguments.
+        blood.link.link_bir_named(units, prog.sigs, consts, [], rt, prog.target, compiler.EntryAbi.Library, Option.Some(entry), blood.link.LinearPolicy.AllowWithProof, blood.link.UnitFaults.VmHeap)?.wire.module
     } catch {
         compiler.BodyGap { reason } => fail blood.eval.Gap { what: reason }
         _ => fail blood.eval.Gap { what: "BIR link refused" }

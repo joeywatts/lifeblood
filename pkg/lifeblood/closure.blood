@@ -31,13 +31,25 @@ pub fn Graph.insert_closure(mut g: Graph, id: str, c: Closure) fails { Error } {
     ] })?
 }
 
-/// Include closures reachable from document roots and an optional additional object.
-pub fn Graph.closures(g: Graph, extra: Option<str> = .None) -> Vec<Closure> fails { Error } {
-    let out: Vec<Closure> = []
+priv fn environment_ids(g: Graph, schema: str, extra: Option<str>, resident: bool) -> Vec<str> fails { Error } {
+    let ids: Vec<str> = []
+    if resident {
+        for obj in g.objects {
+            if obj.schema == schema { ids.push(obj.id.clone()) }
+        }
+        return move ids
+    }
     let roots = g.roots()
     if extra is .Some(id) { roots.push(Root { name: id.clone(), id: id.clone() }) }
     for obj in reachable_from(g, roots)? {
-        if obj.schema == CLOSURE_SCHEMA { out.push(g.closure(obj.id)?) }
+        if obj.schema == schema { ids.push(obj.id.clone()) }
     }
+    move ids
+}
+
+/// Include reachable closures, or every callable object during a live edit.
+pub fn Graph.closures(g: Graph, extra: Option<str> = .None, resident: bool = false) -> Vec<Closure> fails { Error } {
+    let out: Vec<Closure> = []
+    for id in environment_ids(g, CLOSURE_SCHEMA, extra, resident)? { out.push(g.closure(id)?) }
     move out
 }

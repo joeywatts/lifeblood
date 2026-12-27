@@ -229,3 +229,23 @@ Go for fixed trusted publications. Defer local Blood editing until a browser ses
 ## M22
 
 [Persistent values](values.md) use compiler-derived JSON and structural schema codecs registered by the host. Sixteen isolated package tests, eleven integrated runtime and typed-value tests and strict Kaizen passed. The two-process coastal example restored height 71 and both references observed the same cursor update. Unknown codecs and incompatible checkpoints leave the old entry usable.
+
+## M23
+
+[Typed bindings](bindings.md) project multiple scalar fields from owned objects into actual checked VM parameters. The CLI reporting ABI rejected strings. Linking a library entry and checking the supplied parameter layouts fixed that failure. Seven focused tests passed, including typed text, incompatible contracts, host resumption, restore and denial. Eighteen package tests passed in isolation. This does not yet pass whole arbitrary guest records across the VM boundary.
+
+## M24
+
+[Lexical closures](lexical.md) infer captures at the prompt. The cumulative native build restored a shared counter at 10 in a second process. Advancing by 2 gave 12 through both closures. Rebinding total to 100 left the old reader at 12. The M24–M28 runtime checks here use the integrated M28 build.
+
+## M25
+
+[Prepared calls](prepared.md) reused the adapter for changing arguments and live fields. Two runs of 1,000 calls averaged 8.727 and 13.720 µs per warm call with zero compiler checks. Cold calls took 8.957 and 10.751 ms. Tests cover invalidation and provider rebinding.
+
+## M26
+
+[Evolution](evolution.md) kept the counter at 3 through a +1 to +10 edit. The next call produced 13. Rejecting an incompatible revision left the working body callable at 23. Migrating to a step of 5 and restoring produced 28.
+
+## M27
+
+[Reactive functions](reactive.md) tracked conditional field and nested view reads, invalidated on helper edits and used zero VM steps on a cache hit. Cycle recovery and drawing denial passed.

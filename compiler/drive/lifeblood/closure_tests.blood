@@ -1,6 +1,6 @@
 namespace blood.drive
 
-priv layer LiveHost.Offset(amount: u64): LiveHost {
+pub layer LiveHost.Offset(amount: u64): LiveHost {
     fn call(operation: str, args: blood.eval.LiveArgs) -> u64 fails { LiveFault } {
         if operation != "advance" { fail LiveFault { message: "unexpected request" } }
         args.a + args.b + amount

@@ -202,6 +202,8 @@ The integrated host passed brush save, resume and inspect in three processes. In
 
 Transfer checks a reduced program before publication. It supports static declarations and the M16 service contract. A dynamic lookup can depend on arbitrary session content and remains outside the portable subset. The next boundary is enforcing host authorization and resource limits for unfamiliar files.
 
+Integrated M16–M19 verification passed all 15 focused tests, including the compiler inspection and fragment cases. All 12 package tests also ran separately with check and lint clean. Five fresh host processes verified save, resume, inspection, export and import. The imported pen drew color 1 and advanced to 2.
+
 ## M20 · Restricted image host
 
 The [guard and verification commands](guard.md) cover static viewing, one authorized image, signal cancellation and revocation, resource limits, and cleanup. Run it on Linux with a trusted worker built from this revision. The CLI honors an absolute TMPDIR so an interrupted worker's store stays inside the host's disposable directory.
